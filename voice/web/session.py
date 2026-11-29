@@ -117,6 +117,12 @@ def edit_fields(title, body) -> tuple[str, str] | None:
 _TOOL_CONSENT = re.compile(r"^ツール \S+ の初回承認: ([^\n]+?)。?\n")
 
 
+ACK_AFTER = 1.0          # 発言からこの秒数を過ぎて道具を使うときだけ一言いう（すぐ答えられるときは言わない）
+TOOL_ACKS = {"news_top": "ニュースを確認しますね。", "insight_report": "レポートを見てみます。",
+             "knowledge_search": "資料を調べてみます。", "memory_recall": "前のお話を思い出してみます。",
+             "jarvis_status": "状態を確認します。", "web_search": "調べてみます。", "web_fetch": "ページを見てみます。"}
+
+
 def approval_spoken(prompt: str) -> str:
     """確認の声。道具の初回承認なら、何の承認かを言う（上位 spec §3.7 F-6）。それ以外は決まった文。"""
     m = _TOOL_CONSENT.match(prompt or "")
@@ -379,6 +385,18 @@ class WebSession:
                     return
                 self._mic_held = None
             self._send_locked("mic_hold", turn, on=on)
+
+    def _tool_ack(self, turn: int, name: str, started: dict, acked: dict, asked_at: float) -> None:
+        """道具を使う間の一言（上位 spec §3.9 C）。まだ何も話しておらず、この発言で初めての道具で、待ちが
+        ACK_AFTER 秒を超えたときだけ。調べた中身は言わない。"""
+        if acked["value"] or started["value"] or self.closed or turn != self.speaker.turn:
+            return
+        if time.monotonic() - asked_at < ACK_AFTER:
+            return
+        phrase = TOOL_ACKS.get(name)
+        if phrase:
+            acked["value"] = True
+            self.speaker.say(phrase, turn=turn)
 
     def recent_spoken(self) -> list[str]:
         """直近に読み上げに入れた文（エコーの判定、上位 spec §3.8 A）。"""
@@ -840,6 +858,9 @@ class WebSession:
         ctx.before_run = lambda t=turn: self._before_run(t)   # 承認の後、実行の直前にもう一度確かめる（T-1504）
         ctx.review = lambda text, spoken=None, edit=None, t=turn: self._review(t, text, spoken, edit)   # 知識の候補の確認（T-1802・T-2900）
         ctx.hold_mic = lambda on, t=turn: self._hold_mic(t, on)   # ナレッジ化の実行中（T-2903）
+        acked = {"value": False}
+        asked_at = time.monotonic()
+        ctx.on_tool = lambda name, t=turn: self._tool_ack(t, name, started, acked, asked_at)   # 待ち時間の声（T-3804）
         try:
             outcome = self.handle(text, ctx, ask=lambda prompt, spoken=None, expect=None:   # 確認は画面で（T-1504）
                                   self._ask(turn, prompt, spoken=spoken, expect=expect))
@@ -851,6 +872,7 @@ class WebSession:
             ctx.before_run = None
             ctx.review = None
             ctx.hold_mic = None
+            ctx.on_tool = None
             self._hold_mic(turn, False)
             with self._lock:
                 self._cancel_approval_locked(turn)   # 実行の直前の確認を通らなかった要求を残さない

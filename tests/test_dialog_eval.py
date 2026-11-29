@@ -59,10 +59,12 @@ def test_fixture_has_gaps_and_reports(monkeypatch, tmp_path):
 
 def test_summary_and_markdown(tmp_path):
     turn = {"turn": 1, "say": "s", "kind": "news", "answer": "a", "skill": "x", "tools": ["news_top"], "error": None,
-            "first_text_seconds": 1.0, "total_seconds": 3.0, "llm_calls": 2, "passed": True, "missing": [],
+            "first_text_seconds": 1.0, "first_voice_seconds": 1.0, "total_seconds": 3.0, "llm_calls": 2, "passed": True, "missing": [],
             "any_ok": True, "banned": []}
     results = [{"id": "S", "title": "t", "routing": "tools", "harness": "claude", "passed": True, "turns": [turn]}]
     js, md = runner.write(results, tmp_path, "x")
     summary = json.loads(js.read_text(encoding="utf-8"))["summary"]["tools"]
     assert summary["passed"] == 1 and summary["llm_calls"] == 2 and summary["tool_calls"] == 1
-    assert "|tools|1/1|1/1|3.0 秒|1.0 秒|2|1|" in md.read_text(encoding="utf-8")
+    assert "|tools|1/1|1/1|3.0 秒|1.0 秒|1.0 秒|2|1|" in md.read_text(encoding="utf-8")
+    assert runner._first_voice(4.0, 1.5, 6.0) == 1.5 and runner._first_voice(4.0, 0.5, 6.0) == 4.0   # 1 秒未満の道具は一言なし
+    assert runner._first_voice(None, None, 6.0) == 6.0

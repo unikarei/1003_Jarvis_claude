@@ -236,6 +236,12 @@ def run_scenario(item: dict, harness: str, routing: str) -> dict:
                         if first["at"] is None and chunk.strip():
                             first["at"] = time.perf_counter() - started
                     ctx.stream = stream
+                    tool_at = {"at": None}
+
+                    def on_tool(name, tool_at=tool_at, started=started):
+                        if tool_at["at"] is None:
+                            tool_at["at"] = time.perf_counter() - started
+                    ctx.on_tool = on_tool
                     error, text, skill, tools = None, "", "", []
                     say = turn["say"].format(**values)
                     try:
@@ -251,6 +257,8 @@ def run_scenario(item: dict, harness: str, routing: str) -> dict:
                     rows.append({"turn": index, "say": say, "kind": turn.get("kind", item.get("kind", "")),
                                  "answer": text, "skill": skill, "tools": tools, "error": error,
                                  "first_text_seconds": round(first["at"], 2) if first["at"] is not None else None,
+                                 # 最初の声: 道具を使うときの一言（voice.web の ACK_AFTER 秒を過ぎていれば）か最初の文字
+                                 "first_voice_seconds": _first_voice(first["at"], tool_at["at"], total),
                                  "total_seconds": round(total, 2), "llm_calls": llm_calls, **result})
                     orchestrator.add_turn(ctx, Speaker.OWNER, say)
                     if text:
@@ -259,6 +267,12 @@ def run_scenario(item: dict, harness: str, routing: str) -> dict:
                 harness_session.close(ctx.session_id)
     return {"id": item["id"], "title": item["title"], "split": item.get("split", ""), "routing": routing, "harness": harness,
             "passed": all(r["passed"] for r in rows), "turns": rows}
+
+
+def _first_voice(first_text, tool_at, total):
+    from voice.web.session import ACK_AFTER
+    candidates = [v for v in (first_text, tool_at if tool_at is not None and tool_at >= ACK_AFTER else None) if v is not None]
+    return round(min(candidates), 2) if candidates else round(total, 2)
 
 
 def summarize(results: list[dict]) -> dict:
@@ -280,6 +294,7 @@ def summarize(results: list[dict]) -> dict:
             "turns": len(turns), "passed": sum(t["passed"] for t in turns),
             "scenarios": len(chosen), "scenarios_passed": sum(1 for r in chosen if r["passed"]),
             "median_total": med(turns, "total_seconds"), "median_first_text": med(turns, "first_text_seconds"),
+            "median_first_voice": med(turns, "first_voice_seconds"),
             "llm_calls": sum(t["llm_calls"] for t in turns), "tool_calls": sum(len(t["tools"]) for t in turns),
             "by_kind": {k: {"turns": len(v), "passed": sum(t["passed"] for t in v), "median_total": med(v, "total_seconds")}
                         for k, v in sorted(kinds.items())},
@@ -294,11 +309,11 @@ def write(results: list[dict], output: Path, label: str) -> tuple[Path, Path]:
     js = output / f"{stamp}-{label}-dialog.json"
     js.write_text(json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = [f"# 会話の評価 {stamp}（{label}）", "",
-             "|方式|発言の合格|シナリオの合格|答えまで（中央値）|最初の文字まで（中央値）|LLM の呼び出し|道具|",
-             "|---|---:|---:|---:|---:|---:|---:|"]
+             "|方式|発言の合格|シナリオの合格|答えまで（中央値）|最初の文字まで（中央値）|最初の声まで（中央値）|LLM の呼び出し|道具|",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for routing, s in summary.items():
         lines.append(f"|{routing}|{s['passed']}/{s['turns']}|{s['scenarios_passed']}/{s['scenarios']}|{s['median_total']} 秒|"
-                     f"{s['median_first_text']} 秒|{s['llm_calls']}|{s['tool_calls']}|")
+                     f"{s['median_first_text']} 秒|{s.get('median_first_voice')} 秒|{s['llm_calls']}|{s['tool_calls']}|")
     for routing, s in summary.items():
         lines += ["", f"## {routing} の種類ごと", "", "|種類|合格|答えまで（中央値）|", "|---|---:|---:|"]
         lines += [f"|{k}|{v['passed']}/{v['turns']}|{v['median_total']} 秒|" for k, v in s["by_kind"].items()]
