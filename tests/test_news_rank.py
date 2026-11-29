@@ -143,7 +143,8 @@ def test_digest_falls_back_to_latest_day_and_reports_unscored(news):
     text = news_rank.digest("今日の主要なニュースは？", now=NOW)
     assert text.startswith("11月21日（土）に取り込んだニュースはまだありません。いちばん新しい11月20日（金）の分です。")
     assert "まだ採点していません" in text and "分類別: AI・テック 1 件" in text
-    assert news_rank.digest("11月10日の重要なニュース", now=NOW) == "11月10日（火）に取り込んだニュースはありません。"
+    # 日次処理の記録があれば、動いていない日の理由も続く（上位 spec §3.9 B、T-3802）
+    assert news_rank.digest("11月10日の重要なニュース", now=NOW).startswith("11月10日（火）に取り込んだニュースはありません。")
 
 
 def test_week_range(news):

@@ -121,6 +121,22 @@ def search(query: str, projects: list[str] | None = None, limit: int = 10,
     return hits[:limit]
 
 
+def source_kind(url: str | None, category: str | None = None) -> str:
+    """知識の出典の種類（道具の結果・資料に付ける、上位 spec §3.9 B）。"""
+    u = (url or "").lower()
+    if u.startswith("insight-reporter://"):
+        return "Insight Reporter のレポート"
+    if "obsidian" in u or "jarvis-knowledge" in u or u.endswith(".md"):
+        return "Obsidian のノート"
+    if "project-os" in u or "oarai-project-os" in u:
+        return "Project OS の文書"
+    if u.startswith(("ckc://", "conversation://")):
+        return "会話からの知識"
+    if u.startswith(("http://", "https://")):
+        return "ニュース・Web の記事"
+    return "その他の知識"
+
+
 def trace(knowledge_id: str) -> Trace | None:
     node = get_node(knowledge_id)
     if node is None or node["type"] != "Knowledge":
