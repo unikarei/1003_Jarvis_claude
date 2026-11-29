@@ -112,9 +112,15 @@ def _vault_lines(vaults, limit: int) -> list[str]:
 def _news() -> list[str]:
     try:
         import news_rank
-        return news_rank.briefing_lines()
+        lines = news_rank.briefing_lines()
     except Exception:  # noqa: BLE001
-        return ["- ニュース: 未確認"]
+        lines = ["- ニュース: 未確認"]
+    try:
+        import daily_runs
+        lines += daily_runs.briefing_lines()      # 日次処理の最後の成功と、動かなかった日（上位 spec §3.7 C）
+    except Exception:  # noqa: BLE001
+        lines.append("- 日次処理の記録: 未確認")
+    return lines
 
 
 def _reports() -> list[str]:
