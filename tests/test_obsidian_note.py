@@ -625,3 +625,23 @@ def test_chat_keeps_obsidian_turns_out_of_history(env, monkeypatch):
     monkeypatch.setattr(orc, "start_warm_up", lambda **kwargs: None)
     chat.main()
     assert "秘密の追記" in read(env["oarai"], MEMO) and contexts[0].history == []
+
+
+def test_reasks_across_items_are_capped():
+    """項目をまたいで、答えにならなかった聞き直しが合わせて 2 回を超えたら中止（T-3703、testing §47）。"""
+    state, asks = {}, {}
+    assert on._ask_item(state, asks, "vault", "どの Vault？") == "どの Vault？"       # 1 回目は聞き直しではない
+    on._ask_item(state, asks, "vault", "どの Vault？")                                   # 聞き直し 1
+    on._ask_item(state, asks, "path", "どのノート？")
+    on._ask_item(state, asks, "path", "どのノート？")                                    # 聞き直し 2
+    on._ask_item(state, asks, "content", "何を書く？")
+    with pytest.raises(on._Abort) as stop:
+        on._ask_item(state, asks, "content", "何を書く？")                              # 聞き直し 3 → 中止
+    assert str(stop.value) == on.REASK_TEXT
+
+
+def test_first_asks_for_many_items_are_not_capped():
+    state, asks = {}, {}
+    for item in ("vault", "folder", "name", "heading", "content"):        # 作成で項目を順に聞くのは聞き直しではない
+        on._ask_item(state, asks, item, "?")
+    assert asks.get("_reasks", 0) == 0
