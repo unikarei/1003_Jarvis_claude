@@ -178,3 +178,100 @@ def test_daily_run_continues_when_ingest_fails(monkeypatch, capsys):
     run_daily.main()
     out = capsys.readouterr().out
     assert "Insight Reporter の調査のレポート: スキップ（OSError: 読めない）" in out and "news" in written
+
+
+# ---------------------------------------------------------------- T-3601（ワークスペースの testing §39）
+
+LATE = date(2026, 11, 29)
+
+
+@pytest.fixture
+def ir28(ir):
+    """11/28 の回（対象 11/21〜11/27）と、11/28 のピアノ教室を足す。"""
+    late = _research("physical_ai", "2026-11-28T00:39:49+00:00", 9, name="Physical AI Scan（試験）")
+    late["period"] = {"start": "2026-11-21", "end": "2026-11-27"}
+    late["items"][0]["title"] = "AI agents can redesign engineering parts"
+    ir("physical_ai", "2026-11-28", late)
+    ir("piano_growth", "2026-11-28", {"report_id": "piano_growth", "name": "小野ピアノ音楽教室 週次集客レポート",
+                                       "generated_at": "2026-11-28T00:39:58+00:00",
+                                       "period": {"search_console": {"current": {"start": "2026-10-28", "end": "2026-11-25"}}},
+                                       "summary": ["検索クリック数は98件、表示回数は2309件でした。", "平均掲載順位は5.0位。"],
+                                       "metrics": {"clicks": 98}, "recommendations": []})
+    return ir
+
+
+@pytest.mark.parametrize("text,kind,head", [
+    ("あ、そうだね。じゃあまずピアノ教室どうなってる?", "piano_growth", "小野ピアノ音楽教室 週次集客レポート、11月28日（土）の回"),
+    ("OK そしたらあとさフィジカルAIのやつなんだけど9件だっけ?そのうちのまず1件目何?", "physical_ai",
+     "Physical AI Scan（試験）、11月28日（土）の回の 1 位の記事: AI agents can redesign engineering parts"),
+    ("フィジカルAの最新レポートが26年の11月21日から11月27日までのやつがあって、そこに何件か入っているけど、それ見つけられない?",
+     "physical_ai", "Physical AI Scan（試験）、11月28日（土）の回（対象 2026-11-21〜2026-11-27）の記事は 9 件です。"),
+    ("題目だけを28日に。フィジカルスキャンの。それを列記してみて", "physical_ai",
+     "Physical AI Scan（試験）、11月28日（土）の回（対象 2026-11-21〜2026-11-27）の記事は 9 件です。"),
+])
+def test_conversation_phrases_pick_the_right_run(ir28, text, kind, head):
+    assert ir_reports.matches(text)
+    message, chosen = ir_reports.answer(text, LATE)
+    assert message.splitlines()[0].startswith(head)
+    assert chosen == {"kind": kind, "day": "2026-11-28"}
+
+
+@pytest.mark.parametrize("text", [
+    "ピアノ教室の生徒の集め方のアイデアは？", "タービンの翼の冷却の研究で新しいのは？", "タービンの翼の冷却の最新の研究は？",
+    "ピアノ教室のレポートをObsidianに保存して", "フィジカルAIって何？", "ピアノの練習方法を教えて",
+])
+def test_topic_questions_are_not_report_requests(text):
+    assert not ir_reports.matches(text)
+
+
+def test_period_day_and_followup_item(ir28):
+    # 対象の期間の中の日付 → その回。作った日が一致すればそちらを優先
+    assert ir_reports.answer("フィジカルAIの11月24日のレポート", LATE)[1] == {"kind": "physical_ai", "day": "2026-11-28"}
+    assert ir_reports.answer("11月20日のフィジカルAIスキャンの題目", LATE)[1]["day"] == "2026-11-20"
+    # 続き: 直前の対象の回の 3 位
+    focus = {"kind": "physical_ai", "day": "2026-11-20"}
+    assert ir_reports.is_followup("3位の記事は?") and ir_reports.is_followup("その1件目") and ir_reports.is_followup("二つ目は？")
+    assert not ir_reports.is_followup("3位のチームはどこ？") and not ir_reports.is_followup("1件目をメモして")
+    message, chosen = ir_reports.answer("3位の記事は?", LATE, focus)
+    lines = message.splitlines()
+    assert lines[0] == "Physical AI Scan（試験）、11月20日（金）の回の 3 位の記事: Article 3 about CAD agents"
+    assert "- 要点3" in lines and "なぜ重要か: 重要" in lines and chosen == {"kind": "physical_ai", "day": "2026-11-20"}
+    assert ir_reports.answer("12件目は?", LATE, focus)[0] == "Physical AI Scan（試験）、11月20日（金）の回の記事は 9 件で、12 件目はありません。"
+    assert speech_summary(ir_reports.SKILL, message) == "Physical AI Scan、11月20日の回の 3 位の記事: Article 3 about CAD agents。要点3"
+
+
+def test_piano_voice_reads_numbers(ir28):
+    text = ir_reports.digest("ピアノ教室どうなってる?", LATE)
+    assert speech_summary(ir_reports.SKILL, text) == ("小野ピアノ音楽教室 週次集客レポート、11月28日の回です。"
+                                                        "検索クリック数は98件、表示回数は2309件でした。平均掲載順位は5.0位。")
+
+
+def test_followup_routes_to_the_focused_run(index, ir28, monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("LLM を呼ばない")
+    monkeypatch.setattr(llm, "complete", refuse)
+    clock = [1000.0]
+    monkeypatch.setattr(orc, "clock", lambda: clock[0])
+    ctx = orc.Context()
+    first = "OK そしたらあとさフィジカルAIのやつなんだけど9件だっけ?そのうちのまず1件目何?"
+    r = orc.route(first, ctx)
+    assert r.skill == "report-digest"
+    out = orc.execute(r, ctx, first)
+    assert out.ok and (ctx.focus["kind"], ctx.focus["day"]) == ("physical_ai", "2026-11-28")
+    r = orc.route("2件目は?", ctx)
+    assert (r.skill, r.method) == ("report-digest", "context")
+    out = orc.execute(r, ctx, "2件目は?")
+    assert "の 2 位の記事: Article 2 about CAD agents" in out.text
+    clock[0] += orc.FOCUS_SECONDS + 1          # 5 分を過ぎたら続きとして扱わない
+    assert orc.route("2件目は?", ctx).skill != "report-digest"
+
+
+def test_insight_report_tool(ir28):
+    import jarvis_mcp
+    import tool_consent
+    assert "insight_report" in jarvis_mcp.TOOL_NAMES and "insight_report" in tool_consent.VERSIONS
+    result = jarvis_mcp.call_tool("insight_report", {"request": "11月20日のフィジカルAIスキャンの3件目"}, "sess_x")
+    text = result["content"][0]["text"]
+    assert not result.get("isError") and "11月20日（金）の回の 3 位の記事" in text
+    bad = jarvis_mcp.call_tool("insight_report", {}, "sess_x")
+    assert bad.get("isError")

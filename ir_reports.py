@@ -165,42 +165,136 @@ def _kind(t: str) -> str | None:
     return None
 
 
-def matches(text: str) -> bool:
-    """Insight Reporter のレポートの一覧・題目・まとめを求める発言か（spec §3.6）。話題が残れば False。"""
-    t = _norm(text)
-    named = re.search(_IR, t) or (_kind(t) and re.search(r"レポート|リポート|スキャン|scan", t))
-    if not named or not re.search(_ASK, t):
-        return False
-    if re.search(r"保存|記録して|残して|ナレッジ化|追加|メモして|obsidian|送って|メール", t):
-        return False
-    rest = re.sub(r"\d+月\d+日|\d+", "", t)
-    for pattern in (_IR, *(p for _, p, _ in REPORTS.values()), _FILLER):
+# 種類の語＋読み取りの語の言い方（spec §3.7 B、T-3601）。「新しい」「教えて」「見せて」は話題の質問（「タービンの話を
+# 教えて」「タービンの新しい研究は？」）に多いので入れない
+_KIND_READ = (r"\d+月\d+日|\d+日|最新|レポート|リポート|スキャン|scan|一覧|題目|題名|タイトル|見出し|列記|並べ|"
+              r"件目|番目|つ目|個目|\d+位|中身|内容|まとめ|どうなって|どうなった|読み込|読んで|何件|件数|見つけ|出て")
+# 会話の言いかけ・前置き・つなぎ（残りの字数に数えない）。長い語を先に消す
+_TALK = (r"あ、|そうだね|そうだ|じゃあ|そしたら|あとさ|なんだけど|だけど|けども|けど|じゃん|だっけ|っけ|やつ|そのうち|"
+         r"うち|それ|そこ|これ|あれ|あって|入って|入る|いる|られ|ない|みて|してい|して|やって|ですね|です|だよ|だね|"
+         r"何|なに|どう|なって|なった|から|まで|だったら|ちょっと|まず|あと|ok|オーケー|音楽教室|教室|小野|"
+         r"読み込んで|読み込|読んで|見つけ|出てる|出て|列記|件目|番目|つ目|個目|位|の記事|記事|回|版|対象|期間|"
+         r"[…‥]|\.{2,}")
+RESIDUE_LOOSE = 2
+_DATE = r"\d+年|\d+月\d+日|(?<![月\d])\d{1,2}日|\d+"
+_RANK_NO = r"(\d+|[一二三四五六七八九十]+)\s*(?:件目|番目|つ目|個目|位)"
+_KANJI_NO = {c: i for i, c in enumerate("一二三四五六七八九", 1)}
+
+
+def _residue(t: str, loose: bool = False) -> int:
+    rest = re.sub(_DATE, "", t)
+    patterns = [_IR, *(p for _, p, _ in REPORTS.values())]
+    if loose:
+        patterns += [_TALK, _KIND_READ]
+    for pattern in (*patterns, _FILLER):
         rest = re.sub(pattern, "", rest)
     rest = re.sub(r"[、。,.!！?？・「」『』()（）〜~ー\-]", "", rest)
-    return len(rest) <= RESIDUE_MAX
+    return len(rest)
+
+
+def _saving(t: str) -> bool:
+    return bool(re.search(r"保存|記録して|残して|ナレッジ化|追加|メモして|obsidian|送って|メール", t))
+
+
+def matches(text: str) -> bool:
+    """Insight Reporter のレポートの一覧・題目・まとめを求める発言か（spec §3.6・§3.7 B）。話題が残れば False。"""
+    t = _norm(text)
+    if _saving(t):
+        return False
+    named = re.search(_IR, t) or (_kind(t) and re.search(r"レポート|リポート|スキャン|scan", t))
+    if named and re.search(_ASK, t) and _residue(t) <= RESIDUE_MAX:
+        return True
+    # 種類の語と読み取りの語（「ピアノ教室どうなってる?」「フィジカルAIの 1 件目何?」）。会話のつなぎは数えない
+    return bool(_kind(t) and re.search(_KIND_READ, t) and _residue(t, loose=True) <= RESIDUE_LOOSE)
+
+
+def rank_of(text: str) -> int | None:
+    """「1件目」「3位」「二つ目」の番号。なければ None。"""
+    m = re.search(_RANK_NO, _norm(text))
+    if not m:
+        return None
+    value = m.group(1)
+    if value.isdigit():
+        return int(value)
+    if value == "十":
+        return 10
+    return _KANJI_NO.get(value)
+
+
+def is_followup(text: str) -> bool:
+    """直前に見せた回への続きの質問か（「1件目は?」「その3位の記事」）。番号があり、ほかの話題が残らない。"""
+    t = _norm(text)
+    return rank_of(t) is not None and not _saving(t) and _residue(t, loose=True) <= RESIDUE_LOOSE
 
 
 def _day_label(d: date) -> str:
     return f"{d.month}月{d.day}日（{WEEKDAYS[d.weekday()]}）"
 
 
-def _pick(text: str, today: date) -> tuple[str | None, dict | None, str]:
-    """(種類, 選んだ回, 選べなかった理由)。種類も日付もなければ (None, None, "")。"""
+def _dates(t: str, today: date) -> list[date]:
+    """発言の日付（「11月28日」「28日」）。月がなければ今月（今日より後なら前の月）。年は今日に近い方。"""
+    out = []
+    for m in re.finditer(r"(\d+)月(\d+)日|(?<![月\d])(\d{1,2})日", t):
+        if m.group(1):
+            month, day = int(m.group(1)), int(m.group(2))
+        else:
+            month, day = today.month, int(m.group(3))
+            if day > today.day:
+                month = month - 1 or 12
+        year = today.year if (month, day) <= (today.month, today.day) else today.year - 1
+        try:
+            out.append(date(year, month, day))
+        except ValueError:
+            continue
+    return out
+
+
+def _span(report: dict) -> tuple[date, date] | None:
+    """対象の期間（_period と同じ場所）。読めなければ None。"""
+    p = report.get("period") or {}
+    if isinstance(p.get("search_console"), dict):
+        p = p["search_console"].get("current") or {}
+    try:
+        return date.fromisoformat(p["start"]), date.fromisoformat(p["end"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _by_dates(candidates: list[dict], days: list[date]) -> list[dict]:
+    """日付に合う回。作った日が一致するもの → 対象の期間が一致・含むもの、の順に探す。"""
+    if len(days) >= 2:
+        first, last = days[0], days[-1]
+        same = [r for r in candidates if _span(r["report"]) == (first, last)]
+        if same:
+            return same
+    exact = [r for r in candidates if r["day"] in days]
+    if exact:
+        return exact
+    return [r for r in candidates if (span := _span(r["report"]))
+            and any(span[0] <= d <= span[1] for d in days)]
+
+
+def _pick(text: str, today: date, focus: dict | None = None) -> tuple[str | None, dict | None, str]:
+    """(種類, 選んだ回, 選べなかった理由)。種類も日付もなければ (None, None, "")。
+    focus は直前の対象 {"kind": 種類, "day": "YYYY-MM-DD"}（発言に種類がないときに使う）。"""
     t = _norm(text)
     rid = _kind(t)
-    m = re.search(r"(\d+)月(\d+)日", t)
-    if rid is None and not m:
+    days = _dates(t, today)
+    if rid is None and focus and focus.get("kind") in REPORTS:
+        rid = focus["kind"]
+        if not days and focus.get("day") and rank_of(t) is not None:
+            days = [date.fromisoformat(focus["day"])]
+    if rid is None and not days:
         return None, None, ""
     candidates = runs(rid)
     if not candidates:
         return rid, None, "そのレポートはまだありません。"
-    if m:
-        month, day = int(m.group(1)), int(m.group(2))
-        year = today.year if (month, day) <= (today.month, today.day) else today.year - 1
-        wanted = [r for r in candidates if r["day"] == date(year, month, day)]
+    if days:
+        wanted = _by_dates(candidates, days)
         if not wanted:
-            days = "、".join(sorted({_day_label(r['day']) for r in candidates}, reverse=True)[:5])
-            return rid, None, f"{month}月{day}日のレポートはありません。ある日: {days}"
+            shown = "、".join(f"{d.month}月{d.day}日" for d in days)
+            have = "、".join(sorted({_day_label(r['day']) for r in candidates}, reverse=True)[:5])
+            return rid, None, f"{shown}のレポートはありません。ある日: {have}"
         if rid is None and len({r["report_id"] for r in wanted}) > 1:
             return None, {"day": wanted[0]["day"], "many": wanted}, ""
         return wanted[0]["report_id"], wanted[0], ""
@@ -254,20 +348,53 @@ def _show_run(run: dict) -> str:
     return "\n".join(lines)
 
 
-def digest(text: str = "", today: date | None = None) -> str:
-    """report-digest の答え（画面に出す文）。1004 のファイルを読むだけ。"""
+def _show_item(run: dict, rank: int) -> str:
+    """回の中の 1 件の記事（続きの「1件目は?」、spec §3.7 B）。"""
+    r, rid = run["report"], run["report_id"]
+    items = r.get("items") or []
+    head = f"{_name(rid, r)}、{_day_label(run['day'])}の回"
+    item = next((x for x in items if x.get("rank") == rank), None)
+    if item is None and 1 <= rank <= len(items):
+        item = items[rank - 1]
+    if item is None:
+        return f"{head}の記事は {len(items)} 件で、{rank} 件目はありません。"
+    lines = [f"{head}の {rank} 位の記事: {item.get('title', '')}",
+             f"出典: {item.get('source', '')}、公開: {item.get('published_date', '')}"]
+    points = item.get("summary_points") or []
+    if points:
+        lines.append("要点:")
+        lines += [f"- {x}" for x in points[:4]]
+    for key, label in (("why_it_matters", "なぜ重要か"), ("reading_value", "読む価値")):
+        if item.get(key):
+            lines.append(f"{label}: {item[key]}")
+    if item.get("url"):
+        lines.append(f"URL: {item['url']}")
+    return "\n".join(lines)
+
+
+def answer(text: str = "", today: date | None = None, focus: dict | None = None) -> tuple[str, dict | None]:
+    """report-digest の答えと、決まった対象 {"kind", "day"}（決まらなければ None）。1004 のファイルを読むだけ。"""
     today = today or date.today()
     try:
-        rid, run, reason = _pick(text, today)
+        rid, run, reason = _pick(text, today, focus)
         if reason:
-            return reason
+            return reason, ({"kind": rid, "day": None} if rid else None)
         if run is None:
-            return _list_all()
+            return _list_all(), None
         if "many" in run:
-            return "\n\n".join(_show_run(r) for r in run["many"])
-        return _show_run(run)
+            return "\n\n".join(_show_run(r) for r in run["many"]), None
+        chosen = {"kind": run["report_id"], "day": run["day"].isoformat()}
+        rank = rank_of(text)
+        if rank is not None and _is_research(run["report"]):
+            return _show_item(run, rank), chosen
+        return _show_run(run), chosen
     except OSError as e:
-        return f"Insight Reporter のレポートを読めませんでした（{type(e).__name__}）。"
+        return f"Insight Reporter のレポートを読めませんでした（{type(e).__name__}）。", None
+
+
+def digest(text: str = "", today: date | None = None) -> str:
+    """report-digest の答え（画面に出す文）。1004 のファイルを読むだけ。"""
+    return answer(text, today)[0]
 
 
 def briefing_lines() -> list[str]:
@@ -281,8 +408,9 @@ def briefing_lines() -> list[str]:
     lines = [f"- {_name(rid, run['report'])}: 最新 {run['day']}（"
              + (f"記事 {len(run['report']['items'])} 件" if _is_research(run["report"]) else "数値のレポート") + "）"
              for rid, run in latest.items()]
-    lines.append("- 調査のレポートは記事ごとに検索 DB に入っている（中身の質問は検索で答える）。一覧・題目は"
-                 "「インサイトレポートの一覧」「11月20日のフィジカルAIスキャンの題目を全部」と言ってもらえば並べる")
+    lines.append("- 調査のレポートは記事ごとに検索 DB に入っている。レポートの一覧・回の中身・何件目の記事は、道具 "
+                 "insight_report で取りに行く（言い直しを頼まない）。会話の規則でも「ピアノ教室どうなってる?」"
+                 "「フィジカルAIの1件目は?」に答える")
     return lines or ["- Insight Reporter のレポート: なし"]
 
 

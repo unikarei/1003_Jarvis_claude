@@ -90,6 +90,15 @@ def speech_summary(skill: str, text: str) -> str:
             return f"Insight Reporter のレポートは {kinds} 種類です。一覧を画面に出しました。"
         if re.search(r"の記事は \d+ 件です。$", lines[0]):
             return _plain(lines[0]) + "題目は画面に並べました。"
+        if re.search(r"の回の \d+ 位の記事: ", lines[0]):
+            # 続きの「1件目は?」（spec §3.7 B）: 題名と、要点の 1 つ目
+            point = next((line[2:] for line in lines if line.startswith("- ")), "")
+            return _plain(lines[0]) + "。" + (_plain(point) if point else "")
+        if lines[0].endswith("）です。") and any(line.startswith("- ") for line in lines[1:3]):
+            # ピアノ教室など数値のレポート: 名前と日付、まとめの最初の 2 行
+            head = re.sub(r"（対象 [^）]*）", "", lines[0])
+            bullets = [line[2:] for line in lines[1:] if line.startswith("- ")][:2]
+            return _plain(head) + "".join(_plain(b) for b in bullets)
         return summary_line(text)
     if skill == "news-digest" and lines:
         return _news_summary(lines)
