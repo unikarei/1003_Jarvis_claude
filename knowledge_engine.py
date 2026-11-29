@@ -370,10 +370,16 @@ def prepare(question: str, projects: list[str] | None = None, limit: int | None 
         raise ValueError(f"未知の答えのプロンプトです: {name}（{', '.join(ANSWER_PROMPTS)}）")
     hits = search(question, projects=projects, limit=limit)   # 同義語も tuning.current() から
     latency.mark("search")
-    context = "\n\n".join(f"[{i}] {h.title}（{', '.join(h.projects) or '-'}、{h.created_at[:10]}）\n"
-                            f"{(get_node(h.knowledge_id)['content'] or '')[:context_chars]}"
-                            for i, h in enumerate(hits, 1)) or "（なし）"
+    items = "\n\n".join(f"[{i}] {h.title}（出典: {source_kind(h.url)}、取り込んだ日 {h.created_at[:10]}、"
+                          f"{', '.join(h.projects) or '-'}）\n{(get_node(h.knowledge_id)['content'] or '')[:context_chars]}"
+                          for i, h in enumerate(hits, 1))
+    # 資料は語の検索の上位で、新しさ・件数・順位の答えではない（古い記事で「最新」を答えた、上位 spec §3.9 A）
+    context = (CONTEXT_NOTE + "\n\n" + items) if items else "（なし）"
     return name, context, hits
+
+
+CONTEXT_NOTE = ("（資料は語の検索の上位。日付は取り込んだ日。最新のもの・件数・順位・週次のレポートの回は、"
+                "資料だけで決めず、道具があれば道具（news_top・insight_report など）で確かめる）")
 
 
 def answer(question: str, projects: list[str] | None = None, limit: int | None = None,
