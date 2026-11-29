@@ -407,7 +407,7 @@ def digest(text: str = "", now: datetime | None = None) -> str:
         return f"ニュースの記録を読めませんでした（{type(e).__name__}）。"
     span = _span_label(req)
     if not items:
-        return note + f"{span}に取り込んだニュースはありません。"
+        return note + f"{span}に取り込んだニュースはありません。" + _missing_reason(req)
     pool = [a for a in items if a["category"] == req["category"]] if req["category"] else items
     scope = f"{CATEGORY_LABELS.get(req['category'], req['category'])}の" if req["category"] else ""
     scored = [a for a in pool if "score" in a]
@@ -429,6 +429,21 @@ def digest(text: str = "", now: datetime | None = None) -> str:
     if len(scored) < len(pool):
         lines.append(f"未採点 {len(pool) - len(scored)} 件は順位に入っていません。")
     return "\n".join(lines)
+
+
+def _missing_reason(req: dict) -> str:
+    """取り込みのない日の理由（日次処理の記録、上位 spec §3.9 B）。分からなければ空。"""
+    if req["from"] != req["to"]:
+        return ""
+    try:
+        import daily_runs
+        if not daily_runs.load():
+            return ""
+        if not daily_runs.done_on(req["from"]):
+            return "その日は日次処理が動いていません（Mac の停止など）。その日の記事は、次に動いた日の取り込みに入っていることがあります。"
+    except Exception:  # noqa: BLE001
+        return ""
+    return ""
 
 
 def briefing_lines(now: datetime | None = None, days: int = 7) -> list[str]:

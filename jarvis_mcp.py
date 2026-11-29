@@ -89,14 +89,18 @@ def _limit(value) -> int:
 def knowledge_search(args: dict, session_id: str) -> str:
     import db
     import knowledge_engine as ke
-    hits = ke.search(_text(args.get("query"), "query"), limit=_limit(args.get("limit")))
+    query = _text(args.get("query"), "query")
+    hits = ke.search(query, limit=_limit(args.get("limit")))
     if not hits:
-        return "該当するナレッジはありません。"
-    lines = []
+        return (f"状態: 検索で該当なし（語「{query}」に当たる知識がない。データがないとは限らない。"
+                "ニュースの順位・件数は news_top、週次のレポートは insight_report で確かめる）")
+    lines = [f"状態: 見つかった（語の検索の上位 {len(hits)} 件。最新・件数・順位の答えではない。日付は取り込んだ日）"]
     for i, h in enumerate(hits, 1):
         node = db.get_node(h.knowledge_id)
         body = ((node["content"] if node else "") or "").strip().replace("\n", " ")[:400]
-        lines.append(f"[{i}] {h.title}（{', '.join(h.projects) or '-'}、{h.created_at[:10]}）{h.url or h.knowledge_id}\n{body}")
+        kind = ke.source_kind(h.url, node["category"] if node else None)
+        lines.append(f"[{i}] {h.title}（出典: {kind}、取り込んだ日 {h.created_at[:10]}、{', '.join(h.projects) or '-'}）"
+                     f"{h.url or h.knowledge_id}\n{body}")
     return "\n\n".join(lines)
 
 
@@ -135,12 +139,37 @@ def jarvis_status(args: dict, session_id: str) -> str:
     except Exception as error:  # noqa: BLE001
         lines.append(f"会話の記憶: 確認失敗（{type(error).__name__}）")
     lines.append(f"Web 検索: {'有効' if config.WEB_SEARCH else '無効'}（JARVIS_WEB_SEARCH）")
+    lines += _freshness()
     return "\n".join(lines)
+
+
+def _freshness() -> list[str]:
+    """そのときの鮮度（日次処理・ニュースの最新の日・レポートの最新の日、上位 spec §3.9 B）。読めない項目は「未確認」。"""
+    from datetime import date
+    out = ["## データの鮮度（いま調べた値）"]
+    try:
+        import daily_runs
+        out += daily_runs.briefing_lines()
+    except Exception:  # noqa: BLE001
+        out.append("- 日次処理の記録: 未確認")
+    try:
+        import news_rank
+        latest = news_rank.latest_day(date.today())
+        count = news_rank.day_counts(latest, latest).get(latest.isoformat(), 0) if latest else 0
+        out.append(f"- ニュースのいちばん新しい取り込んだ日: {latest.isoformat() if latest else 'なし'}（{count} 件）")
+    except Exception:  # noqa: BLE001
+        out.append("- ニュースの最新の日: 未確認")
+    try:
+        import ir_reports
+        out += [line for line in ir_reports.briefing_lines() if "最新" in line and "道具" not in line]
+    except Exception:  # noqa: BLE001
+        out.append("- Insight Reporter のレポート: 未確認")
+    return out
 
 
 def insight_report(args: dict, session_id: str) -> str:
     import ir_reports
-    return ir_reports.digest(_text(args.get("request"), "request"))
+    return ir_reports.tool_answer(_text(args.get("request"), "request"))
 
 
 def news_top(args: dict, session_id: str) -> str:

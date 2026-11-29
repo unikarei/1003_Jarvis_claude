@@ -275,6 +275,9 @@ def _by_dates(candidates: list[dict], days: list[date]) -> list[dict]:
             and any(span[0] <= d <= span[1] for d in days)]
 
 
+_PREVIOUS = r"先週|前回|前の回|ひとつ前|一つ前|1つ前|その前|前の週|前のレポート"
+
+
 def _pick(text: str, today: date, focus: dict | None = None) -> tuple[str | None, dict | None, str]:
     """(種類, 選んだ回, 選べなかった理由)。種類も日付もなければ (None, None, "")。
     focus は直前の対象 {"kind": 種類, "day": "YYYY-MM-DD"}（発言に種類がないときに使う）。"""
@@ -298,9 +301,18 @@ def _pick(text: str, today: date, focus: dict | None = None) -> tuple[str | None
             return rid, None, f"{shown}のレポートはありません。ある日: {have}"
         if rid is None and len({r["report_id"] for r in wanted}) > 1:
             return None, {"day": wanted[0]["day"], "many": wanted}, ""
+        if re.search(_PREVIOUS, t):                  # 「11月28日の前の回」: その日の回のひとつ前（上位 spec §3.9 B）
+            older = [r for r in candidates if r["report_id"] == wanted[0]["report_id"] and r["day"] < wanted[0]["day"]]
+            if older:
+                return older[0]["report_id"], older[0], ""
         return wanted[0]["report_id"], wanted[0], ""
-    if re.search(r"先週|前回", t) and len(candidates) > 1:
-        return rid, candidates[1], ""
+    if re.search(_PREVIOUS, t) and len(candidates) > 1:
+        before = candidates[1]
+        if focus and focus.get("kind") == rid and focus.get("day"):      # 直前に見せた回の、ひとつ前
+            shown = date.fromisoformat(focus["day"])
+            older = [r for r in candidates if r["day"] < shown]
+            before = older[0] if older else before
+        return rid, before, ""
     return rid, candidates[0], ""
 
 
@@ -396,6 +408,17 @@ def answer(text: str = "", today: date | None = None, focus: dict | None = None)
 def digest(text: str = "", today: date | None = None) -> str:
     """report-digest の答え（画面に出す文）。1004 のファイルを読むだけ。"""
     return answer(text, today)[0]
+
+
+def tool_answer(text: str) -> str:
+    """会話の道具 insight_report の結果: 答えの前に出典と、その種類の回の一覧（作った日）を付ける（上位 spec §3.9 B）。"""
+    message, chosen = answer(text)
+    head = "出典: Insight Reporter（1004 のレポートのファイル。作った日の新しい順）。状態: " + (
+        "見つかった" if chosen and chosen.get("day") else "該当なし（その日・その種類の回がない）" if chosen else "一覧")
+    if chosen and chosen.get("kind"):
+        days = "、".join(r["day"].isoformat() for r in runs(chosen["kind"]))
+        head += f"。この種類の回: {days or 'なし'}。見せた回: {chosen.get('day') or 'なし'}"
+    return head + "\n" + message
 
 
 def briefing_lines() -> list[str]:
