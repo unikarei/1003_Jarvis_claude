@@ -243,9 +243,10 @@ def ranked(items: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------- 発言の判定（news-digest）
 
 _NEWS = r"ニュース|記事|ヘッドライン|news"
-_RANK = r"主要|トップ|top|上位|重要|注目|大きな|大きい|でかい|ランキング|順位|ベスト|何件|件数"
+_RANK = r"主要|トップ|top|上位|重要|注目|大きな|大きい|でかい|ランキング|順位|ベスト|何件|件数|いくつ|何個"
 _DAY = (r"今日|本日|きょう|昨日|きのう|一昨日|おととい|今週|この1週間|ここ1週間|過去1週間|直近1週間|1週間|"
-        r"(?:ここ|過去|直近|この)\d+日(?:間)?|\d+月\d+日")
+        r"(?:ここ|過去|直近|この)\d+日(?:間)?|\d+月\d+日|"
+        r"今月|先月|最新|最近|新しい")      # 2026-11-29 追加（上位 spec §3.8 B）
 _LIMIT = r"(?:トップ|top|上位|ベスト)\s*(\d+|[一二三四五六七八九十]+)|(\d+|[一二三四五六七八九十]+)\s*(?:件|つ|個|本)"
 # 判定のときに除く語（これを除いて残りが短ければ、話題のない「主要なニュース」の依頼）
 _FILLER = (r"の|は|を|が|って|て|で|に|と|な|も|か|よ|ね|な|ある|あった|あります|でしたか|でした|ですか|です|"
@@ -316,13 +317,20 @@ def parse_request(text: str, today: date) -> dict:
         day_from = today - timedelta(days=max(1, min(int(m.group(1)), 31)) - 1)
     elif re.search(r"今週|1週間", t):
         day_from = today - timedelta(days=6)
+    elif re.search(r"先月", t):           # 前の月の 1 日〜末日（上位 spec §3.8 B）
+        day_to = today.replace(day=1) - timedelta(days=1)
+        day_from = day_to.replace(day=1)
+    elif re.search(r"今月", t):           # その月の 1 日〜今日
+        day_from = today.replace(day=1)
+    elif re.search(r"最新|最近|新しい", t):
+        explicit = False                  # いちばん新しい取り込んだ日（今日の分がなければその前の日、digest）
     elif not re.search(r"今日|本日|きょう", t):
         explicit = False
     limit = DEFAULT_LIMIT
     if m := re.search(_LIMIT, t):
         limit = _number(m.group(1) or m.group(2))
     return {"from": day_from, "to": day_to, "explicit": explicit, "limit": max(1, min(limit, MAX_LIMIT)),
-            "category": _category(re.sub(_NEWS, "", t)), "count_question": bool(re.search(r"何件|件数", t)),
+            "category": _category(re.sub(_NEWS, "", t)), "count_question": bool(re.search(r"何件|件数|いくつ|何個", t)),
             "explain": bool(re.search(_EXPLAIN, t))}
 
 
