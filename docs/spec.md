@@ -466,3 +466,7 @@ Approved（Owner指示、詳細はOwner事前承認 AGENTS.md §2.1）。要件�
 ## 4-37. 自分の声・雑音・認識の作り話で止まらない（T-3701）
 
 要件の正本は上位 spec §3.8 A（受け入れ基準は上位 testing §45、ADR-0048）。Claude 承認（上位 AGENTS.md §2.2）。`voice/web/noise.speech_check` は、Silero VAD が声と判定したら `speech_to_text.try_transcribe`（ほかの書き起こしが動いていれば待たずに None）で書き起こし、空・`voice_chat.NOISE_TEXTS`・「ありがとうございました」だけ（`echo.is_thanks_only`）・Jarvis 自身の声（`echo.is_echo`）なら False を返す。書き起こしが使えない・失敗したら VAD の判定を返す。`echo.is_echo` は、`BrowserPlayer.recent`（直近 20 秒に読み上げに入れた文）と書き起こしを、英語の語をカタカナにそろえて（`echo.READINGS`）2 文字ずつ比べ、6 割以上重なれば True（4 文字未満は判定しない）。`WebSession._answer` も発言の書き起こしがエコーなら雑音と同じく答えない。`speech_to_text.transcribe_array` はロックで同時に動かさない。ブラウザの確認の待ちの上限は 2.5 秒（`app.js` の `probeSpeech`）。実機（Mac の say の声、mlx-whisper）で 1 秒の書き起こしは 0.5〜0.6 秒、Jarvis の文の回り込みを 1 秒・全体ともエコーと判定、「ちょっと待って」は声と判定。
+
+## 4-38. 読み取りの規則の取りこぼし（T-3702）
+
+要件の正本は上位 spec §3.8 B（受け入れ基準は上位 testing §46）。Claude 承認（上位 AGENTS.md §2.2）。`news_rank._DAY` に「今月」「先月」「最新」「最近」「新しい」、`_RANK` に「いくつ」「何個」を足した。`parse_request` は「先月」を前の月の 1 日〜末日、「今月」をその月の 1 日〜今日、「最新」「最近」「新しい」を日付の指定なし（今日の分がなければいちばん新しい取り込んだ日、`digest`）にする。`ir_reports._TALK` に「一番」「いちばん」「いつ」「だっけ」「かな」を足した。`prompts.TOOLS_GUIDE` の news_top に「最新の〇〇のニュース」「今月・先月の件数」を足した（検索の資料の記事は古いことがあるため）。

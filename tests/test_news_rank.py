@@ -294,3 +294,32 @@ def test_news_top_tool_and_no_rephrase_guidance(news):
     assert "言ってもらえば" not in facts and "道具 news_top" in facts and "言い直しを頼まない" in facts
     assert "言い直しを頼まず道具で取りに行く" in prompts.TOOLS_GUIDE
     assert "読み取り（ニュース・レポート）は言い直しを頼まず道具で取りに行く" in briefing.build()
+
+
+# ---------------------------------------------------------------- T-3702（ワークスペースの testing §46）
+
+def test_latest_month_and_last_month(news):
+    a = news("今日のAI", day="2026-11-21")
+    b = news("今月の初め", day="2026-11-02")
+    c = news("先月の記事", day="2026-10-15", category="trading")
+    news_rank._append([{"id": kid, "score": 50, "reason": "r", "headline": h}
+                       for kid, h in ((a, "今日のAI"), (b, "今月の初め"), (c, "先月の記事"))])
+    assert news_rank.matches("最新のAIのニュースを教えて") and news_rank.matches("今月のAIニュースっていくつぐらいあるの?")
+    latest = news_rank.digest("最新のAIのニュースを教えて", now=NOW)
+    assert latest.startswith("11月21日（土）に取り込んだAI・テックのニュース 1 件")
+    month = news_rank.digest("今月のAIニュースっていくつぐらいあるの?", now=NOW)
+    assert month.startswith("11月1日（日）〜11月21日（土）に取り込んだAI・テックのニュース 2 件")
+    last = news_rank.digest("先月の主要なニュース", now=NOW)
+    assert last.startswith("10月1日（木）〜10月31日（土）に取り込んだニュース 1 件") and "先月の記事" in last
+
+
+def test_latest_falls_back_to_the_newest_day(news):
+    kid = news("前日の記事", day="2026-11-20")
+    news_rank._append([{"id": kid, "score": 60, "reason": "r", "headline": "前日の記事"}])
+    text = news_rank.digest("最新のニュースは？", now=NOW)
+    assert "いちばん新しい11月20日（金）の分です。" in text and "前日の記事" in text
+
+
+@pytest.mark.parametrize("text", ["最新のiPhoneの話", "NVIDIAの最新のニュースの中身", "新しいスマホが欲しい"])
+def test_latest_topics_are_not_digest(text):
+    assert not news_rank.matches(text)
