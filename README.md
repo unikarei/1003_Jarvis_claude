@@ -170,7 +170,7 @@ python.org 版の Python は、インストールしただけでは HTTPS の証
 
 ## 定期実行（launchd、Mac mini）
 
-`~/Library/LaunchAgents/com.ohide.jarvis.daily-news.plist` で毎日 6:00 に `.venv/bin/python run_daily.py` を実行する。ログは `~/Library/Logs/jarvis/daily-news.log`（標準エラーは `daily-news.err.log`）。
+`~/Library/LaunchAgents/com.ohide.jarvis.daily-news.plist`（正本は `scripts/launchd/`）で、起動時と毎時 0 分に `.venv/bin/python run_daily.py --catch-up` を実行する。06:00 より前と、今日の分が成功で終わっているときは何もしないので、実際に動くのは毎日 6:00（Mac が止まっていた日は起動後）の 1 回。実行の記録は `data/daily/runs.jsonl`。ログは `~/Library/Logs/jarvis/daily-news.log`（標準エラーは `daily-news.err.log`）。
 
 ```sh
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ohide.jarvis.daily-news.plist   # 登録

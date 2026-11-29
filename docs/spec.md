@@ -446,3 +446,7 @@ Approved（Owner指示、詳細はOwner事前承認 AGENTS.md §2.1）。要件�
 ## 4-32. 対象があいまいなときに聞き返す（T-3602）
 
 要件の正本は上位 spec §3.7 A（受け入れ基準は上位 testing §40、ADR-0046）。Claude 承認（上位 AGENTS.md §2.2）。`clarify.needs_target` は、「レポート」「最新」「アップデート」「更新」「新しい」の語と読み取りの語（どうなって・見せて・読み込 など・「？」）があり、対象の種類（`ir_reports` の種類・Insight Reporter・ニュース）がなく、会話のつなぎを除いた残りが 2 字以内の発言に当てる。`orchestrator.route` は、5 分以内の直前の対象（`ctx.focus`）があればその対象のスキルに `{"target": 種類}` で回し、なければスキル `clarify-target`（`_clarify`）が候補（`clarify.candidates`: レポートの種類ごとの最新とニュースのいちばん新しい日、新しい順に 4 つまで）で「〇〇の件ですか？」と聞き、`ctx.pending` に元の発言と候補を置く。次の発言は振り分けの前に `clarify.resolve`（「はい」→最初、種類の語、「2つ目」「最後」）で解き、決まれば元の発言に種類の語を足して（`clarify.compose`）report-digest・news-digest で答える。決まらない・2 分を過ぎたら聞き返しを捨てて普通に振り分ける。LLM を呼ばない。news-digest も対象を「ニュース」として覚える。経路 A・B の決まりの文（`prompts.PERSONA`）に「候補が 2 つ以上で決められなければ『〇〇の件ですか？』と 1 回だけ聞き返す」を足した。
+
+## 4-33. 日次処理の取り戻し（T-3603）
+
+要件の正本は上位 spec §3.7 C（受け入れ基準は上位 testing §41、ADR-0047）。Claude 承認（上位 AGENTS.md §2.2）。`daily_runs.py` が実行の記録（`data/daily/runs.jsonl`、`JARVIS_DAILY_DIR` で変更可。追記だけ）・取り戻しの判定（`should_catch_up`: 06:00 より前・今日の分が成功で終わっていれば実行しない）・ロック（`run.lock`、6 時間を超えたら捨てる）を持つ。`run_daily.main(argv)` は実行の前後に記録し、`--catch-up` は判定が「実行しない」ならログにも書かずに終わる。launchd の plist（`scripts/launchd/com.ohide.jarvis.daily-news.plist`）は RunAtLoad と毎時 0 分（`StartCalendarInterval` の Minute 0）で `--catch-up` を呼ぶ。会話の始めの概要の「ニュース」に、最後の成功の日時と、直近 7 日で記録にも記事にもない日（動かなかった日）を足す（`daily_runs.briefing_lines`）。

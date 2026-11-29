@@ -8,13 +8,16 @@
   <array>
     <string>/Users/ohide/work/0002_Jarvis2/1003_Jarvis_claude/.venv/bin/python</string>
     <string>/Users/ohide/work/0002_Jarvis2/1003_Jarvis_claude/run_daily.py</string>
+    <string>--catch-up</string>
   </array>
+  <!-- 毎時 0 分（06:00 を含む）と起動時に取り戻しの引数で呼ぶ。06:00 より前・今日の分が済んでいればすぐ終わる。
+       電源の切れている間に逃した 06:00 の分を、起動後に取り戻すため（上位 spec §3.7 C、ADR-0047） -->
+  <key>RunAtLoad</key>
+  <true/>
   <key>WorkingDirectory</key>
   <string>/Users/ohide/work/0002_Jarvis2/1003_Jarvis_claude</string>
   <key>StartCalendarInterval</key>
   <dict>
-    <key>Hour</key>
-    <integer>6</integer>
     <key>Minute</key>
     <integer>0</integer>
   </dict>
