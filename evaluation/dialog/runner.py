@@ -316,7 +316,7 @@ def write(results: list[dict], output: Path, label: str) -> tuple[Path, Path]:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="会話の評価（架空のデータ・多ターン、spec §3.9 D）")
-    p.add_argument("--mode", action="append", choices=("rules", "tools"), help="振り分けの方式（複数可、既定は両方）")
+    p.add_argument("--mode", action="append", choices=("rules", "tools", "hybrid"), help="振り分けの方式（複数可、既定は rules と tools）")
     p.add_argument("--harness", default="claude", choices=("claude", "codex", "ollama"))
     p.add_argument("--only", help="シナリオの ID（, 区切り）")
     p.add_argument("--split", choices=("tuned", "heldout"), help="シナリオの組（tuned: 規則を直した言い方、heldout: 言い換え）")

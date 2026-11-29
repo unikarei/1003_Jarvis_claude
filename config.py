@@ -90,7 +90,10 @@ HARNESS_COOLDOWN_MINUTES = float(os.environ.get("JARVIS_HARNESS_COOLDOWN_MIN", "
 # 会話のハーネスの道具とセッション（ADR-0038、../docs/spec.md §3.4.12 G・H）
 HARNESS_SESSION = os.environ.get("JARVIS_HARNESS_SESSION", "1").strip() != "0"   # 0 で会話のセッションを使わない（毎回 1 回限り）
 WEB_SEARCH = os.environ.get("JARVIS_WEB_SEARCH", "1").strip() != "0"           # claude の WebSearch・WebFetch（Codex はこの版では道具なし、spec §3.4.12 I）
-HARNESS_TOOLS = os.environ.get("JARVIS_HARNESS_TOOLS", "1").strip() != "0"     # 0 で Jarvis の MCP の道具も出さない（答えるだけ）
+HARNESS_TOOLS = os.environ.get("JARVIS_HARNESS_TOOLS", "1").strip() != "0"
+# 読み取りの振り分け（上位 spec §3.9 A、ADR-0049）: rules（読み取りの規則のスキルで答える）・tools（道具を使える会話の
+# モデルに渡す）・hybrid（直接の依頼は規則、会話の続き・あいまいな依頼は会話のモデル）。道具を使えないときは rules
+READ_ROUTING = os.environ.get("JARVIS_READ_ROUTING", "rules").strip().lower() or "rules"     # 0 で Jarvis の MCP の道具も出さない（答えるだけ）
 HANDOFF_EXCHANGES = int(os.environ.get("JARVIS_HANDOFF_EXCHANGES", "6"))         # 引き継ぎメモにそのまま入れる直近の往復
 SESSION_IDLE_MINUTES = float(os.environ.get("JARVIS_SESSION_IDLE_MIN", "30"))    # これだけ発言がなければセッションを閉じる
 # 声の会話（voice_chat.py・python -m voice.web）のプロセスで claude -p に渡すモデル（2026-11-03 Owner 指示、

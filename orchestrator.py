@@ -349,32 +349,47 @@ def is_knowledge_question(text: str) -> bool:
     return bool(hits) and hits[0].score >= threshold
 
 
+def read_routing(ctx) -> str:
+    """読み取りの振り分けの方式（上位 spec §3.9 A）。会話のモデルが道具を使えないとき（Ollama・道具なし）は rules。"""
+    mode = os.environ.get("JARVIS_READ_ROUTING", config.READ_ROUTING).strip().lower()
+    if mode not in ("tools", "hybrid") or not config.HARNESS_TOOLS:
+        return "rules"
+    try:
+        first = harness_order(ctx, "answer")[0]
+    except Exception:  # noqa: BLE001
+        return "rules"
+    return mode if first in ("claude", "codex") else "rules"
+
+
 def route(text: str, ctx: Context, use_llm: bool | None = None) -> Route:
     """use_llm を省くと設定（config.ROUTE_WITH_LLM、既定は使わない。T-1212）に従う。
     どれにも当たらなければ、ナレッジの質問は knowledge-answer、それ以外は general-chat。索引に general-chat が
-    なければ従来どおり knowledge-answer。"""
+    なければ従来どおり knowledge-answer。読み取りの規則のスキルは read_routing で使うかを決める（上位 spec §3.9 A）。"""
     use_llm = config.ROUTE_WITH_LLM if use_llm is None else use_llm
-    if knowledge_connections.matches(text):
+    mode = read_routing(ctx)
+    direct = mode == "rules" or mode == "hybrid"      # 直接の読み取りの依頼を規則で答える
+    contextual = mode == "rules"                      # 会話の続き・あいまいな依頼を規則で答える
+    if direct and knowledge_connections.matches(text):
         return Route("knowledge-stats", {}, "rule")
     active = skills.active()
-    if ir_reports.SKILL in active and ir_reports.matches(text):
+    if direct and ir_reports.SKILL in active and ir_reports.matches(text):
         # Insight Reporter のレポートの一覧・題目・まとめ（上位 spec §3.6、T-3401）
         return Route(ir_reports.SKILL, {}, "rule")
     focus = recent_focus(ctx)
-    if (ir_reports.SKILL in active and focus is not None and focus.get("kind") in ir_reports.REPORTS
+    if (contextual and ir_reports.SKILL in active and focus is not None and focus.get("kind") in ir_reports.REPORTS
             and ir_reports.is_followup(text)):
         # 直前に見せた回の「1件目は?」「3位の記事」（上位 spec §3.7 B、T-3601）
         return Route(ir_reports.SKILL, {}, "context")
-    if clarify.SKILL in active and clarify.needs_target(text):
+    if contextual and clarify.SKILL in active and clarify.needs_target(text):
         # 対象の種類がない読み取りの依頼（上位 spec §3.7 A、T-3602）。直前の対象があればそれで答え、なければ聞き返す
         if focus is not None and focus.get("kind") in clarify.LABELS:
             return Route(clarify.target_skill(focus["kind"]), {"target": focus["kind"]}, "context")
         return Route(clarify.SKILL, {}, "rule")
-    if news_rank.SKILL in active and news_rank.matches(text):
+    if direct and news_rank.SKILL in active and news_rank.matches(text):
         # 話題のない「今日の主要なニュースは？」「今日のニュースは何件？」（上位 spec §3.5.2、T-3300）
         return Route(news_rank.SKILL, {}, "rule")
     recent = recent_focus(ctx)
-    if (news_rank.SKILL in active and recent is not None and recent.get("kind") == clarify.NEWS
+    if (contextual and news_rank.SKILL in active and recent is not None and recent.get("kind") == clarify.NEWS
             and recent.get("text") and news_rank.is_modifier(text)):
         # 直前のニュースの依頼の続き（「各々20秒くらいずつ」「10個くらい」、上位 spec §3.7 D、T-3604）
         return Route(news_rank.SKILL, {"modify": True}, "context")
