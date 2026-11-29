@@ -417,7 +417,7 @@ def make_handler(token: str, sessions: Sessions, ping_seconds: float, allowed_ho
             session.speech_started(turn)      # 言いかけで待っている間なら待つ期限を延ばす（T-3102）
             data = self.rfile.read(length)
             try:
-                speech = speech_check(data, rate)
+                speech = speech_check(data, rate, session.recent_spoken())   # エコーの判定に使う（T-3701）
             except AudioError as e:
                 return self._json(e.status, {"error": "bad_audio"})
             except CheckBusy:

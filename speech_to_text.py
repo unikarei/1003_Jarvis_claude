@@ -7,6 +7,7 @@ Apple Silicon の Mac で mlx-whisper が使えれば GPU（MLX）で、使え�
 import os
 import platform
 import sys
+import threading
 
 from faster_whisper import WhisperModel
 
@@ -94,7 +95,26 @@ def load_model() -> None:
     _get_model()
 
 
+_TRANSCRIBE_LOCK = threading.Lock()     # mlx・faster-whisper を同時に呼ばない（割り込みの確認の書き起こし、T-3701）
+
+
+def try_transcribe(audio, language: str = "ja") -> str | None:
+    """ほかの書き起こしが動いていなければ書き起こす。動いていれば待たずに None。"""
+    if not _TRANSCRIBE_LOCK.acquire(blocking=False):
+        return None
+    try:
+        return _transcribe_array(audio, language)
+    finally:
+        _TRANSCRIBE_LOCK.release()
+
+
 def transcribe_array(audio, language: str = "ja") -> str:
+    """録音を書き起こす（ほかの書き起こしが終わるまで待つ）。"""
+    with _TRANSCRIBE_LOCK:
+        return _transcribe_array(audio, language)
+
+
+def _transcribe_array(audio, language: str = "ja") -> str:
     """録音（16 kHz・モノラル・float32 の numpy 配列）を文字起こしする。録音はファイルに残さない（T-1214）。
     faster-whisper ではヒントの語を initial_prompt ではなく hotwords で渡す（雑音のある計測で誤りが 16.1% → 11.4%、
     T-1404）。mlx-whisper には hotwords がないため initial_prompt で渡す（say の 8 文で一致 6/8 → 7/8）。"""

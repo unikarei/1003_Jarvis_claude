@@ -400,7 +400,7 @@
   async function probeSpeech(c, frames = current) {
     if (candidate !== c || c.probing || !frames) return;
     c.probing = true;
-    c.timer = setTimeout(() => finishCandidate(c, false), 1500);
+    c.timer = setTimeout(() => finishCandidate(c, false), 2500);   // 書き起こしで中身を確かめる分（T-3701）
     const tail = frames.slice(-90);
     const pcm = new Float32Array(tail.reduce((n, f) => n + f.length, 0));
     let at = 0;

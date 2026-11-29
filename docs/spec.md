@@ -462,3 +462,7 @@ Approved（Owner指示、詳細はOwner事前承認 AGENTS.md §2.1）。要件�
 ## 4-36. 声の会話の細かい直し（T-3606）
 
 要件の正本は上位 spec §3.7 F（受け入れ基準は上位 testing §44）。Claude 承認（上位 AGENTS.md §2.2）。(1) `voice/web/turn_end._CONTINUES` に「っけ」「くらい」「ぐらい」「じゃん」「なんだけど」「んだけど」を足した。(2) 二重の記録の原因は、雑音の後の答え直し（T-2203）の答えがもう一度割り込まれたとき、`_interrupt_locked` が Owner の発言をもう一度履歴・記録に入れていたこと。答え直しの発言では Owner の行を入れない（最初の割り込みで入れてある）。上位 spec の「15 秒以内の同じ文」の一般の判定ではなく、この原因を直した。(3) `speech_to_text.VOCABULARY` に題目・列記・おととい・フィジカルAI・インサイトレポーター・集客レポート・インプレッションを足した。(4) `prompts.PERSONA` に、短い続きの発言を直前の依頼の続きとして扱う規則。(5) `orchestrator._chat` は声の会話（`ctx.voice`）の相づちに空の答えを返す（読み上げも履歴の AI の行もない）。文字の会話では「はい。」。(6) `voice/web/session.approval_spoken` は道具の初回承認の文から説明を取り出し「初めて使う道具の承認です。〈説明〉。画面で確認してください。」と読む。(7) 会話の始めの概要の Insight Reporter の節に、Jarvis 独自の日次レポートの 6 分野（`briefing.DAILY_REPORTS`）を足した。
+
+## 4-37. 自分の声・雑音・認識の作り話で止まらない（T-3701）
+
+要件の正本は上位 spec §3.8 A（受け入れ基準は上位 testing §45、ADR-0048）。Claude 承認（上位 AGENTS.md §2.2）。`voice/web/noise.speech_check` は、Silero VAD が声と判定したら `speech_to_text.try_transcribe`（ほかの書き起こしが動いていれば待たずに None）で書き起こし、空・`voice_chat.NOISE_TEXTS`・「ありがとうございました」だけ（`echo.is_thanks_only`）・Jarvis 自身の声（`echo.is_echo`）なら False を返す。書き起こしが使えない・失敗したら VAD の判定を返す。`echo.is_echo` は、`BrowserPlayer.recent`（直近 20 秒に読み上げに入れた文）と書き起こしを、英語の語をカタカナにそろえて（`echo.READINGS`）2 文字ずつ比べ、6 割以上重なれば True（4 文字未満は判定しない）。`WebSession._answer` も発言の書き起こしがエコーなら雑音と同じく答えない。`speech_to_text.transcribe_array` はロックで同時に動かさない。ブラウザの確認の待ちの上限は 2.5 秒（`app.js` の `probeSpeech`）。実機（Mac の say の声、mlx-whisper）で 1 秒の書き起こしは 0.5〜0.6 秒、Jarvis の文の回り込みを 1 秒・全体ともエコーと判定、「ちょっと待って」は声と判定。

@@ -84,7 +84,7 @@ test('failed and timed-out confirmation resume without cancelling', async () => 
     h.api.beginCandidate(1,11); const c=h.api.candidate;
     h.context.fetch = () => mode === 'error' ? Promise.reject(new Error('offline')) : new Promise(() => {});
     h.api.probeSpeech(c,[new Float32Array(8000)]);
-    await new Promise(resolve => setTimeout(resolve, mode === 'timeout' ? 1550 : 10));
+    await new Promise(resolve => setTimeout(resolve, mode === 'timeout' ? 2550 : 10));   // 確認の待ちの上限 2.5 秒（T-3701）
     assert.equal(h.api.candidate,null); assert.equal(h.sources.length,2);
     assert.equal(h.api.cut,-1);
   }

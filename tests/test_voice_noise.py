@@ -44,10 +44,12 @@ def test_probe_is_read_only_and_checks_turn_twice(monkeypatch):
     active = [True, True]
     started = []
     session = SimpleNamespace(can_check_speech=lambda turn: calls.append(turn) or active.pop(0),
-                              speech_started=started.append)   # 言いかけの待ちを延ばすだけ（T-3102）
-    monkeypatch.setattr(noise, 'speech_check', lambda data, rate: True)
+                              speech_started=started.append,   # 言いかけの待ちを延ばすだけ（T-3102）
+                              recent_spoken=lambda: ['読み上げた文です。'])   # エコーの判定に渡す（T-3701）
+    seen = []
+    monkeypatch.setattr(noise, 'speech_check', lambda data, rate, spoken=(): seen.append(spoken) or True)
     assert handler(wav(), {'session':'sid','turn':'7','rate':'48000'}, session) == (200, {'speech':True})
-    assert calls == [7, 7] and started == [7]
+    assert calls == [7, 7] and started == [7] and seen == [['読み上げた文です。']]
     active[:] = [True, False]
     assert handler(wav(), {'turn':'7','rate':'48000'}, session)[0] == 409
 
@@ -58,7 +60,8 @@ def test_probe_failures_are_safe(monkeypatch, kind, status):
         raise {'busy':noise.CheckBusy(), 'failure':RuntimeError('private'),
                'invalid':AudioError(400,'private')}[kind]
     monkeypatch.setattr(noise,'speech_check',check)
-    session=SimpleNamespace(can_check_speech=lambda turn: True, speech_started=lambda turn: None)
+    session=SimpleNamespace(can_check_speech=lambda turn: True, speech_started=lambda turn: None,
+                            recent_spoken=lambda: [])
     result=handler(wav(), {'turn':'1','rate':'48000'}, session)
     assert result[0] == status
     assert 'private' not in json.dumps(result)

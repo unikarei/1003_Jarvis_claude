@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 import wave
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 
 import numpy as np
@@ -59,6 +59,7 @@ class BrowserPlayer:
         self._bytes = 0
         self._next_index: dict[int, int] = {}
         self._heard: dict[int, dict[int, str]] = {}            # 発言の番号 → {順番: 文}
+        self._recent: deque[tuple[float, str]] = deque(maxlen=60)   # 読み上げに入れた文と時刻（エコーの判定、T-3701）
 
     # ------------------------------------------------------------ Player と同じ形
 
@@ -71,6 +72,7 @@ class BrowserPlayer:
             index = self._next_index.get(turn, 0)
             self._next_index[turn] = index + 1
             item = _Item(secrets.token_urlsafe(16), turn, index, sentence, wav, seconds)
+            self._recent.append((self.clock(), sentence))
             if not self._items:
                 item.ready_at = self.clock()   # 前に待っている文がなければ、すぐ再生を始められる
             self._items[item.id] = item
@@ -80,6 +82,12 @@ class BrowserPlayer:
             kept = item.id in self._items
         if kept:
             self.emit("audio", turn, id=item.id, index=index, text=sentence, seconds=seconds)
+
+    def recent(self, seconds: float) -> list[str]:
+        """直近 seconds 秒に読み上げに入れた文（古い順）。番号によらない（割り込んだ後の回り込みも見る）。"""
+        now = self.clock()
+        with self._lock:
+            return [text for at, text in self._recent if now - at <= seconds]
 
     def set_turn(self, turn: int) -> None:
         """この番号の音だけを受け付け、それ以外の未再生の音を捨てる。"""
