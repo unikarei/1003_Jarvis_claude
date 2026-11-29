@@ -191,7 +191,7 @@ def obsidian_busy(ctx, outcome, text: str | None = None) -> bool:
     振り分けの前（active_skill がまだない）でも、このスキルは発言の文だけで最初に決まる（orchestrator.route）ので、
     発言の文で判定する。"""
     import obsidian_note
-    if ctx.pending is not None or ctx.active_skill == OBSIDIAN_SKILL:
+    if (ctx.pending is not None and ctx.pending.skill == OBSIDIAN_SKILL) or ctx.active_skill == OBSIDIAN_SKILL:
         return True
     if outcome is not None:
         return outcome.skill == OBSIDIAN_SKILL
