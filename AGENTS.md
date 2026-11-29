@@ -289,3 +289,6 @@ T-3401 の要件は上位 spec §3.6 と本リポジトリ spec 4-29。`python i
 
 T-3601 の要件は上位 spec §3.7 B と本リポジトリ spec 4-31。`ir_reports.answer` が答えと決まった対象を返し、`ctx.focus`（5 分）に覚える。続きの「1件目は?」は `is_followup` で回す。会話の道具を足したら `jarvis_mcp.TOOLS`・`conversation_tools.DESCRIPTIONS`・`tool_consent.VERSIONS`・`llm.CLAUDE_MCP_TOOLS`・`prompts.TOOLS_GUIDE` をそろえる。
 
+## 対象があいまいなときの聞き返し
+
+T-3602 の要件は上位 spec §3.7 A と本リポジトリ spec 4-32。判定と候補は `clarify.py`、振り分けは `orchestrator.route`（直前の対象 `ctx.focus` があれば聞かない）、答えの解決は `orchestrator.handle` の振り分けの前。レポートの種類を足したら `clarify.LABELS` にも呼び名と足す語を足す。

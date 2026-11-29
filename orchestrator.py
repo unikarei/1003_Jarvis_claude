@@ -22,6 +22,7 @@ import config
 import latency
 import llm
 import knowledge_connections
+import clarify
 import ir_reports
 import news_rank
 import obsidian_note
@@ -364,6 +365,11 @@ def route(text: str, ctx: Context, use_llm: bool | None = None) -> Route:
             and ir_reports.is_followup(text)):
         # 直前に見せた回の「1件目は?」「3位の記事」（上位 spec §3.7 B、T-3601）
         return Route(ir_reports.SKILL, {}, "context")
+    if clarify.SKILL in active and clarify.needs_target(text):
+        # 対象の種類がない読み取りの依頼（上位 spec §3.7 A、T-3602）。直前の対象があればそれで答え、なければ聞き返す
+        if focus is not None and focus.get("kind") in clarify.LABELS:
+            return Route(clarify.target_skill(focus["kind"]), {"target": focus["kind"]}, "context")
+        return Route(clarify.SKILL, {}, "rule")
     if news_rank.SKILL in active and news_rank.matches(text):
         # 話題のない「今日の主要なニュースは？」「今日のニュースは何件？」（上位 spec §3.5.2、T-3300）
         return Route(news_rank.SKILL, {}, "rule")
@@ -371,7 +377,7 @@ def route(text: str, ctx: Context, use_llm: bool | None = None) -> Route:
     save_request = obsidian_note.is_capture_request(text)
     note_request = obsidian_note.matches(text)
     rule = route_by_rule(text, active)
-    if rule is not None and rule.skill in (news_rank.SKILL, ir_reports.SKILL):
+    if rule is not None and rule.skill in (news_rank.SKILL, ir_reports.SKILL, clarify.SKILL):
         rule = None          # 発言の例だけでは回さない（「NVIDIA の大きなニュースは？」は話題の質問、T-3300）
     capture_request = knowledge_request or save_request or (
         not note_request and rule is not None and rule.skill == CAPTURE_SKILL)
@@ -872,7 +878,10 @@ def _obsidian(inputs, ctx, text):
 
 
 def _news(inputs, ctx, text):
-    """主要なニュース（採点済みの点数を読むだけ、T-3300）。"""
+    """主要なニュース（採点済みの点数を読むだけ、T-3300）。対象をニュースとして覚える（T-3602）。"""
+    if inputs.get("target") == clarify.NEWS:
+        text = clarify.compose(clarify.NEWS, text)
+    set_focus(ctx, clarify.NEWS)
     return news_rank.digest(text), []
 
 
@@ -893,10 +902,21 @@ def set_focus(ctx, kind: str, day: str | None = None) -> None:
 
 def _reports(inputs, ctx, text):
     """Insight Reporter のレポートの一覧・題目・記事（1004 のファイルを読むだけ、T-3401・T-3601）。"""
+    if inputs.get("target") in ir_reports.REPORTS:
+        text = clarify.compose(inputs["target"], text)
     message, chosen = ir_reports.answer(text, focus=recent_focus(ctx))
     if chosen:
         set_focus(ctx, chosen["kind"], chosen.get("day"))
     return message, []
+
+
+def _clarify(inputs, ctx, text):
+    """対象があいまいなときの聞き返し（上位 spec §3.7 A、T-3602）。次の発言を振り分けの前に受け取る。"""
+    kinds = clarify.candidates()
+    if not kinds:
+        return "どのレポートのことか分かりませんでした。レポートの種類かニュースかを言ってください。", []
+    ctx.pending = Pending(clarify.SKILL, {"text": text, "kinds": kinds}, clock())
+    return clarify.question(kinds), []
 
 
 # スキル名 → 1003 の関数（inputs, ctx, 発言）→ (表示する文章, 文脈に覚える知識)
@@ -905,7 +925,7 @@ HANDLERS: dict[str, Callable] = {
     "knowledge-audit": _audit, "knowledge-stats": _stats, "system-status": _system_status, "dev-board": _dev_board,
     "improvement-review": _improvement, "control-center": _control_center,
     "knowledge-capture": _capture, "theme-register": _theme, "code-task": _code, OBSIDIAN_SKILL: _obsidian,
-    news_rank.SKILL: _news, ir_reports.SKILL: _reports,
+    news_rank.SKILL: _news, ir_reports.SKILL: _reports, clarify.SKILL: _clarify,
 }
 
 
@@ -1155,7 +1175,18 @@ def handle(text: str, ctx: Context, ask: Callable[[str], str] | None = None, use
     ctx.llm_info = None
     ctx.llm_tools = []
     pending = ctx.pending
-    command = harness_command(text) if pending is None else None
+    clarified = None
+    if pending is not None and pending.skill == clarify.SKILL:
+        # 聞き返しの答え（上位 spec §3.7 A）。決まれば元の依頼をその対象で答え、決まらなければ普通に振り分ける
+        ctx.pending = None
+        kind = None
+        if clock() - pending.updated <= clarify.PENDING_SECONDS:
+            kind = clarify.resolve(text, pending.state.get("kinds") or [])
+        if kind is not None:
+            clarified = Route(clarify.target_skill(kind), {"target": kind}, "clarify")
+            text = pending.state.get("text") or text
+        pending = None
+    command = harness_command(text) if pending is None and clarified is None else None
     if command is not None:
         r = Route(HARNESS_SKILL, {"harness": command}, "rule")
         latency.mark("route")
@@ -1175,6 +1206,10 @@ def handle(text: str, ctx: Context, ask: Callable[[str], str] | None = None, use
         if obsidian_note.is_cancel(text):
             ctx.pending = None
             return _finish_handle(ctx, r, _pending_outcome(r, obsidian_note.CANCELLED_TEXT, "cancelled"))
+    elif clarified is not None:
+        r = clarified
+        latency.mark("route")
+        latency.set("skill", r.skill)
     else:
         r = route(text, ctx, use_llm=use_llm)
         latency.mark("route")
