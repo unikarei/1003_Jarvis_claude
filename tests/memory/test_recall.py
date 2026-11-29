@@ -285,3 +285,20 @@ def test_previous_request_includes_unfinished_session():
     assert "CAD のエージェント" not in rec.recall("無関係", SimpleNamespace(session_id="now")).text   # 30 分たっていない
     for q in ("さっきの会話の続きよろしく。", "前の会話の続き", "先ほどの話"):
         assert "CAD のエージェント" in rec.recall(q, SimpleNamespace(session_id="now")).text
+
+
+def test_previous_request_puts_recent_session_before_many_notes(monkeypatch):
+    """メモが多くても「さっきの会話の続き」では直前の会話が記憶パックに入る（T-3805 の実際の会話の答え直しで見つけた）。"""
+    from memory import store
+    with db.get_connection() as conn:
+        at = (datetime.now() - timedelta(minutes=1)).isoformat()
+        for i in range(10):
+            conn.execute("INSERT INTO memory_notes(note_id,session_id,kind,text,created_at) VALUES(?,?,?,?,?)",
+                         (f"note_{i:04}", "old", "decision", "決まったことのメモです。" * 15, at))   # 1 件 180 字（上限の近く）
+    long = "そのときの段取りをいくつか話しておきたいので、順番に確認させてください。" * 2
+    _turns("prev", [("owner", "ひばり音楽教室の体験レッスン、来週の土曜の午前に入れたよ")]
+           + [("owner" if i % 2 else "ai", f"{long}（{i}）") for i in range(7)])     # 直前の会話の本文は 700 字近く
+    plain = rec.recall("今日はいい天気", SimpleNamespace(session_id="now"))
+    asked = rec.recall("さっきの会話の続きよろしく。", SimpleNamespace(session_id="now"))
+    assert "体験レッスン" in asked.text and len(asked.text) <= 1200
+    assert "体験レッスン" not in plain.text or plain.items[0]["kind"] != "summary"

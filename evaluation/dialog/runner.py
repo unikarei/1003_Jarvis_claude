@@ -334,7 +334,7 @@ def main(argv=None) -> int:
     p.add_argument("--mode", action="append", choices=("rules", "tools", "hybrid"), help="振り分けの方式（複数可、既定は rules と tools）")
     p.add_argument("--harness", default="claude", choices=("claude", "codex", "ollama"))
     p.add_argument("--only", help="シナリオの ID（, 区切り）")
-    p.add_argument("--split", choices=("tuned", "heldout"), help="シナリオの組（tuned: 規則を直した言い方、heldout: 言い換え）")
+    p.add_argument("--split", choices=("tuned", "heldout", "heldout2"), help="シナリオの組（tuned: 規則を直した言い方、heldout: 言い換え）")
     p.add_argument("--label", default="run")
     p.add_argument("--output-dir", default="data/eval/dialog")
     args = p.parse_args(argv)

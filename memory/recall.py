@@ -174,7 +174,12 @@ def _recall(question, ctx, uri):
                                           (recent["session_id"],)))
                 body = recent_turns_text(turns)
             if body:
-                candidates.append(_summary_item(recent, body))
+                item = _summary_item(recent, body)
+                if asked_previous:
+                    # 「さっきの会話の続き」: 記憶のメモより先に入れる（メモが多いと上限で落ちていた、上位 spec §3.9 D の評価）
+                    candidates.insert(0, item)
+                else:
+                    candidates.append(item)
         summaries = [r for r in sessions if r["summary_status"] == "done" and r["summary"]
                      and (recent is None or r["session_id"] != recent["session_id"])]
         for score, row in _rank(summaries, question)[:3]:
