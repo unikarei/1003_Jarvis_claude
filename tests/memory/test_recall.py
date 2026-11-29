@@ -62,14 +62,15 @@ def test_order_limits_dates_exclusions(monkeypatch):
     assert "音声の会話" in pack.text and len(pack.text) <= 1200
 
 
-def test_recent_requires_end_within_three_days_and_last_six():
-    session("unfinished", ended=False, turns=8)
-    session("old", days=4, turns=8)
+def test_recent_requires_end_within_three_days_and_last_eight():
+    """要約のない直前の会話は、中身のある最後の 8 発言（2026-11-29 に 6 → 8、上位 spec §3.7 E）。"""
+    session("unfinished", ended=False, turns=10)
+    session("old", days=4, turns=10)
     assert not rec.recall("無関係", SimpleNamespace(session_id="now")).text
-    session("recent", turns=8)
+    session("recent", turns=10)
     pack = rec.recall("無関係", SimpleNamespace(session_id="now"))
     assert "発言0" not in pack.text and "発言1" not in pack.text
-    assert all(f"発言{i}" in pack.text for i in range(2,8))
+    assert all(f"発言{i}" in pack.text for i in range(2, 10))
     assert "文字の会話" in pack.text
 
 
@@ -84,7 +85,8 @@ def test_character_budget_skips_whole_items(monkeypatch):
     db._execute("DELETE FROM memory_sessions")
     session("turns", turns=1)
     db._execute("UPDATE memory_turns SET text=?", ("語"*500,))
-    assert "語" * 200 in rec.recall("", SimpleNamespace(session_id="now")).text
+    text = rec.recall("", SimpleNamespace(session_id="now")).text
+    assert "語" * rec.RECENT_TURN_CHARS in text and "語" * (rec.RECENT_TURN_CHARS + 1) not in text   # 1 発言 120 字（§3.7 E）
     assert "語" * 201 not in rec.recall("", SimpleNamespace(session_id="now")).text
 
 
@@ -248,3 +250,38 @@ def test_prompts_forbid_pretending_to_remember():
     gemma4:12b が記憶にない「ピアノの発表会」に「記憶にございます」と答えたため）。"""
     for prompt in [orc.CHAT_PROMPT, *ke.ANSWER_PROMPTS.values()]:
         assert "その話は記憶にありません" in prompt and "いま話している相手" in prompt
+
+
+
+# ---------------------------------------------------------------- T-3605（ワークスペースの testing §43）
+
+def _turns(sid, texts, minutes_ago=1, ended=True):
+    at = (datetime.now() - timedelta(minutes=minutes_ago)).isoformat()
+    with db.get_connection() as conn:
+        conn.execute("INSERT INTO memory_sessions(session_id,channel,started_at,last_at,ended_at,summary,summary_status) "
+                     "VALUES(?,?,?,?,?,?,?)", (sid, "web", at, at, at if ended else None, "", "none"))
+        conn.executemany("INSERT INTO memory_turns VALUES(?,?,?,?,?)",
+                         [(sid, i, speaker, text, at) for i, (speaker, text) in enumerate(texts)])
+
+
+def test_recent_turns_skip_empty_and_fit_the_pack():
+    long = "ピアノ教室の11月28日のレポートが見つからない件を調べてほしい。" * 10
+    texts = [("owner", f"大事な話{i}。" + long) for i in range(6)]
+    texts += [("ai", "うまく聞き取れませんでした。もう一度お願いします。"), ("owner", "うん。"), ("ai", "はい。"),
+              ("ai", "どういたしまして。"), ("owner", "ナッツ、ソース、レディオ。"), ("ai", "それは大変でしたね。（ここで Owner が割り込み）")]
+    _turns("prev", texts)
+    pack = rec.recall("無関係", SimpleNamespace(session_id="now"))
+    item = [i for i in pack.items if i.get("session_id") == "prev"]
+    assert item, "直前の会話が記憶パックに入る（上限で落ちない）"
+    body = item[0]["text"]
+    assert "うまく聞き取れませんでした" not in body and "Owner: うん。" not in body and "どういたしまして" not in body
+    assert "JARVIS: それは大変でしたね。" in body and "（ここで Owner が割り込み）" not in body
+    assert "大事な話5" in body and len(body) <= rec.RECENT_BODY_CHARS + 80
+    assert all(len(line) <= len("JARVIS: ") + rec.RECENT_TURN_CHARS for line in body.splitlines()[1:])
+
+
+def test_previous_request_includes_unfinished_session():
+    _turns("open", [("owner", "フィジカルAIのレポートの1件目は何？"), ("ai", "1位の記事は CAD のエージェントです。")], ended=False)
+    assert "CAD のエージェント" not in rec.recall("無関係", SimpleNamespace(session_id="now")).text   # 30 分たっていない
+    for q in ("さっきの会話の続きよろしく。", "前の会話の続き", "先ほどの話"):
+        assert "CAD のエージェント" in rec.recall(q, SimpleNamespace(session_id="now")).text
