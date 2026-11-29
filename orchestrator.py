@@ -373,6 +373,11 @@ def route(text: str, ctx: Context, use_llm: bool | None = None) -> Route:
     if news_rank.SKILL in active and news_rank.matches(text):
         # 話題のない「今日の主要なニュースは？」「今日のニュースは何件？」（上位 spec §3.5.2、T-3300）
         return Route(news_rank.SKILL, {}, "rule")
+    recent = recent_focus(ctx)
+    if (news_rank.SKILL in active and recent is not None and recent.get("kind") == clarify.NEWS
+            and recent.get("text") and news_rank.is_modifier(text)):
+        # 直前のニュースの依頼の続き（「各々20秒くらいずつ」「10個くらい」、上位 spec §3.7 D、T-3604）
+        return Route(news_rank.SKILL, {"modify": True}, "context")
     knowledge_request = obsidian_note.is_knowledge_request(text) and CAPTURE_SKILL in active
     save_request = obsidian_note.is_capture_request(text)
     note_request = obsidian_note.matches(text)
@@ -881,7 +886,10 @@ def _news(inputs, ctx, text):
     """主要なニュース（採点済みの点数を読むだけ、T-3300）。対象をニュースとして覚える（T-3602）。"""
     if inputs.get("target") == clarify.NEWS:
         text = clarify.compose(clarify.NEWS, text)
-    set_focus(ctx, clarify.NEWS)
+    focus = recent_focus(ctx)
+    if inputs.get("modify") and focus is not None and focus.get("text"):
+        text = f"{focus['text']} {text}"         # 前の依頼（日付・範囲）に、件数・長さの指定を足してやり直す
+    set_focus(ctx, clarify.NEWS, text=text)
     return news_rank.digest(text), []
 
 
@@ -896,8 +904,8 @@ def recent_focus(ctx) -> dict | None:
     return focus
 
 
-def set_focus(ctx, kind: str, day: str | None = None) -> None:
-    ctx.focus = {"kind": kind, "day": day, "at": clock()}
+def set_focus(ctx, kind: str, day: str | None = None, text: str | None = None) -> None:
+    ctx.focus = {"kind": kind, "day": day, "at": clock(), "text": text}
 
 
 def _reports(inputs, ctx, text):

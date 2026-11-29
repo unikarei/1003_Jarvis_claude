@@ -275,6 +275,7 @@ def matches(text: str) -> bool:
     if re.search(r"保存|記録|残して|ナレッジ化|追加|書いて|メモして|obsidian", t):
         return False
     rest = re.sub(_LIMIT, "", t)
+    rest = re.sub(_EXPLAIN + r"|して|くらい|ぐらい", "", rest)      # 「20秒ずつ説明して」は件数・長さの指定（spec §3.7 D）
     for pattern in (_DAY, _NEWS, _RANK, *(p for p, _ in CATEGORY_WORDS), _FILLER):
         rest = re.sub(pattern, "", rest)
     rest = re.sub(r"[\d、。,.!！?？・「」『』()（）〜~ー-]", "", rest)
@@ -321,7 +322,29 @@ def parse_request(text: str, today: date) -> dict:
     if m := re.search(_LIMIT, t):
         limit = _number(m.group(1) or m.group(2))
     return {"from": day_from, "to": day_to, "explicit": explicit, "limit": max(1, min(limit, MAX_LIMIT)),
-            "category": _category(re.sub(_NEWS, "", t)), "count_question": bool(re.search(r"何件|件数", t))}
+            "category": _category(re.sub(_NEWS, "", t)), "count_question": bool(re.search(r"何件|件数", t)),
+            "explain": bool(re.search(_EXPLAIN, t))}
+
+
+# 1 件ずつの説明を頼む言い方（「20秒ずつ説明して」「詳しく」、上位 spec §3.7 D）
+_EXPLAIN = r"説明|詳しく|くわしく|解説|\d+秒|ずつ"
+# 直前のニュースの依頼の続き（「各々20秒くらいずつ」「10個くらい」）の言いかけ・つなぎ
+_MODIFIER_TALK = (r"まあ|各々|おのおの|それぞれ|1つ|一つ|くらい|ぐらい|ほど|程度|ずつ|で|です|でお願い|お願い|にして|して|"
+                  r"説明|詳しく|くわしく|解説|教えて|秒|の|は|を|に|と|ね|よ|、|。|\s")
+
+
+MODIFIER_RESIDUE_MAX = 1
+
+
+def is_modifier(text: str) -> bool:
+    """直前のニュースの依頼の続きで、件数・長さだけを言う発言か（「各々20秒くらいずつ」「10個くらい」）。"""
+    t = _norm(text)
+    if not t or not (re.search(_LIMIT, t) or re.search(_EXPLAIN, t)):
+        return False
+    rest = re.sub(_LIMIT, "", t)
+    rest = re.sub(_MODIFIER_TALK, "", rest)
+    rest = re.sub(r"[\d!！?？・「」『』()（）〜~ー-]", "", rest)
+    return len(rest) <= MODIFIER_RESIDUE_MAX
 
 
 # ---------------------------------------------------------------- 答え
@@ -334,6 +357,14 @@ def _span_label(req: dict) -> str:
     if req["from"] == req["to"]:
         return _day_label(req["from"])
     return f"{_day_label(req['from'])}〜{_day_label(req['to'])}"
+
+
+def _first_sentence(text: str, limit: int = 80) -> str:
+    """要約の 1 文目（80 字まで）。"""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    m = re.search(r"^.+?[。.!！?？]", text)
+    sentence = m.group(0) if m else text
+    return sentence if len(sentence) <= limit else sentence[:limit - 1] + "…"
 
 
 def _has_japanese(text: str) -> bool:
@@ -377,12 +408,15 @@ def digest(text: str = "", now: datetime | None = None) -> str:
     if not scored:
         return (note + f"{head}は、まだ採点していません（毎朝の取り込みの後に採点します）。\n" + breakdown)
     top = ranked(scored)[:req["limit"]]
-    lines = [note + f"{head}のうち、点数の高い順に {len(top)} 件です。"]
+    marks = "（1 件ずつ説明）" if req["explain"] else ""
+    lines = [note + f"{head}のうち、点数の高い順に {len(top)} 件{marks}です。"]
     for i, a in enumerate(top, 1):
         label = CATEGORY_LABELS.get(a["category"], a["category"])
         lines.append(f"{i}. [{a['score']}] {a.get('headline') or a['title']}（{label}・{a['feed']}）— {a.get('reason', '')}")
         if a["title"] and not _has_japanese(a["title"]):
             lines.append(f"   原題: {a['title']}")
+        if req["explain"] and a.get("summary"):
+            lines.append(f"   説明: {_first_sentence(a['summary'])}")
     lines.append(breakdown)
     if len(scored) < len(pool):
         lines.append(f"未採点 {len(pool) - len(scored)} 件は順位に入っていません。")
@@ -410,8 +444,9 @@ def briefing_lines(now: datetime | None = None, days: int = 7) -> list[str]:
     except (OSError, sqlite3.Error):
         lines.append("- ニュースの件数: 未確認")
     lines.append("- 記事ごとに重要度の点数（0〜100）と理由がある。資料の検索で出る記事は質問に近いものだけで、"
-                 "件数・重要度の順ではない。主要なニュース・件数は「今日の主要なニュースは？」「昨日のニュースのトップ10」"
-                 "「今日のニュースは何件？」と言ってもらえば点数の順に答える")
+                 "件数・重要度の順ではない。主要なニュース・件数・日付の範囲（ここ 1 週間など）・件数の指定・"
+                 "1 件ずつの説明は、道具 news_top に依頼の文を渡して取りに行く（言い直しを頼まない。"
+                 "Owner が「今日の主要なニュースは？」「昨日のニュースのトップ10」と言えば規則でも答える）")
     return lines
 
 

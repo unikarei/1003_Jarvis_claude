@@ -6,6 +6,7 @@
   memory_note       いまの会話で Owner が言った大事な事実・決定・好みを記憶に書く（mask_secrets を通す）
   jarvis_status     ナレッジ・記憶・接続の状態（knowledge_connections.report と同じ情報＋記憶の件数）
   insight_report    Insight Reporter のレポートの一覧・回・記事（ir_reports.digest。読み取りだけ、spec §3.7 B）
+  news_top          主要なニュースを点数の順に（news_rank.digest。読み取りだけ、spec §3.7 D）
 起動: python jarvis_mcp.py --session <会話 ID>。標準出力は JSON-RPC だけに使い、記録は標準エラーに出す。
 """
 
@@ -55,6 +56,13 @@ TOOLS = [
                     "レポート」「最新のフィジカルAIスキャンの3件目」「インサイトレポートの一覧」）。言い直しを頼まずにこれで取りに行く。",
      "inputSchema": {"type": "object", "properties": {
          "request": {"type": "string", "description": "依頼の文（種類・日付・順位）"}},
+         "required": ["request"]}},
+    {"name": "news_top",
+     "description": "日次処理で集めたニュースを、採点済みの重要度の高い順に読む（取り込んだ日・件数・分類別の件数つき）。"
+                    "読み取りだけ。依頼の文に日付・範囲・件数・分類・説明の要否を入れる（例: 「11月24日の主要なニュース10件」"
+                    "「ここ1週間の重要なニュースを10個、1件ずつ説明」「昨日の株式のニュースのトップ5」）。言い直しを頼まずにこれで取りに行く。",
+     "inputSchema": {"type": "object", "properties": {
+         "request": {"type": "string", "description": "依頼の文（日付・範囲・件数・分類）"}},
          "required": ["request"]}},
 ]
 TOOL_NAMES = tuple(t["name"] for t in TOOLS)
@@ -135,8 +143,14 @@ def insight_report(args: dict, session_id: str) -> str:
     return ir_reports.digest(_text(args.get("request"), "request"))
 
 
+def news_top(args: dict, session_id: str) -> str:
+    import news_rank
+    return news_rank.digest(_text(args.get("request"), "request"))
+
+
 HANDLERS = {"knowledge_search": knowledge_search, "memory_recall": memory_recall,
-            "memory_note": memory_note, "jarvis_status": jarvis_status, "insight_report": insight_report}
+            "memory_note": memory_note, "jarvis_status": jarvis_status, "insight_report": insight_report,
+            "news_top": news_top}
 
 
 def call_tool(name: str, args, session_id: str) -> dict:

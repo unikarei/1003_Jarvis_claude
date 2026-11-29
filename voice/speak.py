@@ -116,15 +116,30 @@ def speech_summary(skill: str, text: str) -> str:
     return summary_line(text)
 
 
+NEWS_SPOKEN_MAX = 10
+
+
 def _news_summary(lines: list[str]) -> str:
     """主要なニュース（T-3300）: 件数と、上位 3 件の見出しを順に読む。"""
     head = lines[0]
     m = re.search(r"(\d+月\d+日)(?:（.）)?(?:〜(\d+月\d+日)(?:（.）)?)?に取り込んだ(.*?)ニュース (\d+) 件", head)
-    items = []
+    # 件数を言われたらその件数（10 件まで）、言われなければ 3 件。「説明して」なら理由と要約の 1 文目も読む（spec §3.7 D）
+    shown = re.search(r"点数の高い順に (\d+) 件", head)
+    listed = int(shown.group(1)) if shown else 3
+    count = 3 if listed == 5 else min(listed, NEWS_SPOKEN_MAX)     # 既定の 5 件なら 3 件だけ読む
+    explain = "（1 件ずつ説明）" in head
+    items, taken = [], False
     for line in lines:
-        item = re.match(r"^(\d+)\. \[\d+\] (.+?)（[^（）]*）— ", line)
-        if item and len(items) < 3:
-            items.append(f"{item.group(1)} 位、{speakable(item.group(2))}")
+        item = re.match(r"^(\d+)\. \[\d+\] (.+?)（[^（）]*）— (.*)$", line)
+        if item:
+            taken = len(items) < count
+            if taken:
+                spoken = f"{item.group(1)} 位、{speakable(item.group(2))}"
+                if explain and item.group(3):
+                    spoken += f"。{speakable(item.group(3)).rstrip('。')}"
+                items.append(spoken)
+        elif explain and taken and line.startswith("   説明: "):
+            items[-1] += f"。{speakable(line[len('   説明: '):]).rstrip('。')}"
     if not m or not items:
         return summary_line("\n".join(lines))
     span = m.group(1) + (f"から{m.group(2)}" if m.group(2) else "")

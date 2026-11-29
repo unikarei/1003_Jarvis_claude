@@ -420,7 +420,7 @@ def _complete_claude_warm(prompt: str, timeout: int | None = None) -> str:
 # ユーザー・プロジェクトの設定を読まない。--permission-mode dontAsk で許可していないものは聞かずに断る。
 
 CLAUDE_MCP_TOOLS = ("mcp__jarvis__knowledge_search", "mcp__jarvis__memory_recall", "mcp__jarvis__memory_note",
-                    "mcp__jarvis__jarvis_status", "mcp__jarvis__insight_report")
+                    "mcp__jarvis__jarvis_status", "mcp__jarvis__insight_report", "mcp__jarvis__news_top")
 CLAUDE_WEB_TOOLS = ("WebSearch", "WebFetch")
 
 
