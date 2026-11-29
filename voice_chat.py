@@ -639,7 +639,7 @@ def _main(listen, transcribe, speaker, push_to_talk, keys, barge_in, launcher) -
             print(f"[記録できませんでした] {type(e).__name__}: {e}")
         if not getattr(outcome, "private", False) and not (outcome.skill == "knowledge-capture" and outcome.method == "rule"):
             orchestrator.add_turn(ctx, Who.OWNER, text)
-            if outcome.ok and outcome.error is None:
+            if outcome.ok and outcome.error is None and outcome.text:
                 orchestrator.add_turn(ctx, Who.AI, outcome.text)
 
     finish_latency()

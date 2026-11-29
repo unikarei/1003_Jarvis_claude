@@ -123,12 +123,19 @@ def _news() -> list[str]:
     return lines
 
 
+DAILY_REPORTS = ("製造業", "民泊", "ニュース", "ピアノ", "不動産", "トレード")
+
+
 def _reports() -> list[str]:
     try:
         import ir_reports
-        return ir_reports.briefing_lines()
+        lines = ir_reports.briefing_lines()
     except Exception:  # noqa: BLE001
-        return ["- Insight Reporter のレポート: 未確認"]
+        lines = ["- Insight Reporter のレポート: 未確認"]
+    # Jarvis 独自の日次レポート（「6 つぐらいあったじゃん」に、Insight Reporter の 3 種類と分けて答える、上位 spec §3.7 F-7）
+    lines.append(f"- これとは別に、Jarvis 自身の日次処理が毎朝 {len(DAILY_REPORTS)} 分野（{'・'.join(DAILY_REPORTS)}）の"
+                 "レポート（reports/<分野>_<日時>.md、その日の記事のまとめ）を作る。「レポートは何種類？」には両方を分けて答える")
+    return lines
 
 
 def _memory(session_id: str | None = None) -> list[str]:

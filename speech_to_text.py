@@ -21,7 +21,9 @@ MLX_REPO = os.environ.get("JARVIS_MLX_WHISPER_REPO", f"mlx-community/whisper-{WH
 # 「終点→出典」「なれじか→ナレッジ化」が直った。JARVIS_VOICE_VOCAB で差し替えられる
 VOCABULARY = os.environ.get("JARVIS_VOICE_VOCAB",
                             "大洗、民泊、物件、補助金、空調、出典、ナレッジ化、テーマ登録、システムの状態、ジャービス、"
-                            "ピアノ教室、タービン、改善候補、フラッタ、Obsidian、ナレッジ、データソース、件数。")
+                            "ピアノ教室、タービン、改善候補、フラッタ、Obsidian、ナレッジ、データソース、件数、"
+                            # 2026-11-29 追加（上位 spec §3.7 F-3）: 「台木だけレッキ」「おととり」などの誤り
+                            "題目、列記、おととい、フィジカルAI、インサイトレポーター、集客レポート、インプレッション。")
 SAMPLE_RATE = 16000
 
 _model: WhisperModel | None = None

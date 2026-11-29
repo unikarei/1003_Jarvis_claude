@@ -16,6 +16,7 @@
 
 import hmac
 import io
+import re
 import secrets
 import sys
 import threading
@@ -111,6 +112,18 @@ def edit_fields(title, body) -> tuple[str, str] | None:
     if not title or not body or len(title) > MAX_EDIT_TITLE or len(body) > MAX_EDIT_BODY:
         return None
     return title, body
+
+
+_TOOL_CONSENT = re.compile(r"^ツール \S+ の初回承認: ([^\n]+?)。?\n")
+
+
+def approval_spoken(prompt: str) -> str:
+    """確認の声。道具の初回承認なら、何の承認かを言う（上位 spec §3.7 F-6）。それ以外は決まった文。"""
+    m = _TOOL_CONSENT.match(prompt or "")
+    if m:
+        what = re.sub(r"（[^）]*）", "", m.group(1)).strip()
+        return f"初めて使う道具の承認です。{what}。画面で確認してください。"
+    return APPROVAL_SPOKEN
 
 
 def confirm_prompt(prompt: str) -> str:
@@ -553,7 +566,7 @@ class WebSession:
                     extra["edit"] = {"title": str(edit.get("title", "")), "body": str(edit.get("body", ""))}
             self._send_locked("approval", turn, id=req.id, text=confirm_prompt(prompt), expires_in=APPROVAL_SECONDS,
                               **extra)
-        self.speaker.say(spoken or APPROVAL_SPOKEN, turn=turn)   # 割り込まれていれば番号が違うので読まない
+        self.speaker.say(spoken or approval_spoken(prompt), turn=turn)   # 割り込まれていれば番号が違うので読まない
         while True:
             with self._lock:
                 if req.result is None:        # 割り込み・終了の側で取り消されていなければ、ここで確定する
@@ -657,7 +670,8 @@ class WebSession:
         heard = self.speaker.heard(st.turn)
         self.speaker.new_turn()               # 残りの合成・保持した音を捨てる
         if st.text is not None:
-            lines = [Turn(Who.OWNER, st.text)]
+            # 答え直し（T-2203）の発言は、最初の割り込みで Owner の行を入れてある。二重に記録しない（上位 spec §3.7 F-2）
+            lines = [] if st.reanswer else [Turn(Who.OWNER, st.text)]
             if heard:                         # 聞いた文だけを履歴に残す
                 lines.append(Turn(Who.AI, "".join(heard) + voice_chat.INTERRUPTED_MARK))
             ctx = st.ctx or self.ctx

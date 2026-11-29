@@ -458,3 +458,7 @@ Approved（Owner指示、詳細はOwner事前承認 AGENTS.md §2.1）。要件�
 ## 4-35. 直前の会話を思い出す（T-3605）
 
 要件の正本は上位 spec §3.7 E（受け入れ基準は上位 testing §43）。Claude 承認（上位 AGENTS.md §2.2）。ブラウザの会話の切断・サーバーの停止（`voice/web/session.WebSession.end` の capture なし）でも `store.end_session` を裏のスレッドで記録する（要約は作らない。会話がまだ記録にないときは何もしない）。`memory.recall` は、要約のない直前の会話の代わりに `recent_turns_text`（新しい方から、聞き返し・相づち・割り込みの印を除いた 8 発言、各 120 字・計 700 字以内）を渡す。発言に「さっき」「先ほど」「続き」「前の会話」があれば（`PREVIOUS_WORDS`）、最後の発言から 30 分たっていない終わっていない会話も直前の会話にする。
+
+## 4-36. 声の会話の細かい直し（T-3606）
+
+要件の正本は上位 spec §3.7 F（受け入れ基準は上位 testing §44）。Claude 承認（上位 AGENTS.md §2.2）。(1) `voice/web/turn_end._CONTINUES` に「っけ」「くらい」「ぐらい」「じゃん」「なんだけど」「んだけど」を足した。(2) 二重の記録の原因は、雑音の後の答え直し（T-2203）の答えがもう一度割り込まれたとき、`_interrupt_locked` が Owner の発言をもう一度履歴・記録に入れていたこと。答え直しの発言では Owner の行を入れない（最初の割り込みで入れてある）。上位 spec の「15 秒以内の同じ文」の一般の判定ではなく、この原因を直した。(3) `speech_to_text.VOCABULARY` に題目・列記・おととい・フィジカルAI・インサイトレポーター・集客レポート・インプレッションを足した。(4) `prompts.PERSONA` に、短い続きの発言を直前の依頼の続きとして扱う規則。(5) `orchestrator._chat` は声の会話（`ctx.voice`）の相づちに空の答えを返す（読み上げも履歴の AI の行もない）。文字の会話では「はい。」。(6) `voice/web/session.approval_spoken` は道具の初回承認の文から説明を取り出し「初めて使う道具の承認です。〈説明〉。画面で確認してください。」と読む。(7) 会話の始めの概要の Insight Reporter の節に、Jarvis 独自の日次レポートの 6 分野（`briefing.DAILY_REPORTS`）を足した。
