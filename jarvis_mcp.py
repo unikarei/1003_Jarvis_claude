@@ -1,10 +1,11 @@
 """Jarvis の MCP サーバー（標準入出力の JSON-RPC、../docs/spec.md §3.4.12 H、ADR-0038、T-2407）。
 
-会話のハーネス（claude・codex）に、許可した 4 つの道具だけを出す。新しい依存は使わない（標準ライブラリだけ）。
+会話のハーネス（claude・codex）に、許可した道具だけを出す（2026-11-29 に 5 つ目を足した、spec §3.7）。新しい依存は使わない（標準ライブラリだけ）。
   knowledge_search  ナレッジの検索（knowledge_engine.search。読み取りだけ）
   memory_recall     記憶の検索（記憶のメモ・会話の要約・会話の発言。読み取りだけ）
   memory_note       いまの会話で Owner が言った大事な事実・決定・好みを記憶に書く（mask_secrets を通す）
   jarvis_status     ナレッジ・記憶・接続の状態（knowledge_connections.report と同じ情報＋記憶の件数）
+  insight_report    Insight Reporter のレポートの一覧・回・記事（ir_reports.digest。読み取りだけ、spec §3.7 B）
 起動: python jarvis_mcp.py --session <会話 ID>。標準出力は JSON-RPC だけに使い、記録は標準エラーに出す。
 """
 
@@ -48,6 +49,13 @@ TOOLS = [
     {"name": "jarvis_status",
      "description": "Jarvis のナレッジ・記憶・接続の状態（スキルの有効・検索 DB の件数・Vault・記憶の件数）を実測して返す。読み取りだけ。",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "insight_report",
+     "description": "Insight Reporter の週次のレポート（ピアノ教室の集客レポート・Physical AI Scan・タービンの研究スキャン）を"
+                    "1004 のファイルから読む。読み取りだけ。依頼の文に種類・日付・順位を入れる（例: 「11月28日のピアノ教室の"
+                    "レポート」「最新のフィジカルAIスキャンの3件目」「インサイトレポートの一覧」）。言い直しを頼まずにこれで取りに行く。",
+     "inputSchema": {"type": "object", "properties": {
+         "request": {"type": "string", "description": "依頼の文（種類・日付・順位）"}},
+         "required": ["request"]}},
 ]
 TOOL_NAMES = tuple(t["name"] for t in TOOLS)
 
@@ -122,8 +130,13 @@ def jarvis_status(args: dict, session_id: str) -> str:
     return "\n".join(lines)
 
 
+def insight_report(args: dict, session_id: str) -> str:
+    import ir_reports
+    return ir_reports.digest(_text(args.get("request"), "request"))
+
+
 HANDLERS = {"knowledge_search": knowledge_search, "memory_recall": memory_recall,
-            "memory_note": memory_note, "jarvis_status": jarvis_status}
+            "memory_note": memory_note, "jarvis_status": jarvis_status, "insight_report": insight_report}
 
 
 def call_tool(name: str, args, session_id: str) -> dict:

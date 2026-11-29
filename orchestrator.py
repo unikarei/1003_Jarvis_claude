@@ -66,6 +66,7 @@ class Context:
     llm_tools: list = field(default_factory=list)  # 直前の答えでハーネスが使った道具の名前（ADR-0038。引数・結果は残さない）
     briefing: str | None = None                   # 会話の始めの、使えるものの概要（上位 spec §3.4.12 K、T-3200。1 回だけ作る）
     tool_ask: Callable | None = None              # ツールの初回承認。自動承認・input の代用はしない（T-2501）
+    focus: dict | None = None                     # 直前の対象 {"kind", "day", "at"（clock()）}（spec §3.7 A・B、T-3601。保存しない）
 
 
 def renew_context(ctx, **kwargs) -> "Context":
@@ -358,6 +359,11 @@ def route(text: str, ctx: Context, use_llm: bool | None = None) -> Route:
     if ir_reports.SKILL in active and ir_reports.matches(text):
         # Insight Reporter のレポートの一覧・題目・まとめ（上位 spec §3.6、T-3401）
         return Route(ir_reports.SKILL, {}, "rule")
+    focus = recent_focus(ctx)
+    if (ir_reports.SKILL in active and focus is not None and focus.get("kind") in ir_reports.REPORTS
+            and ir_reports.is_followup(text)):
+        # 直前に見せた回の「1件目は?」「3位の記事」（上位 spec §3.7 B、T-3601）
+        return Route(ir_reports.SKILL, {}, "context")
     if news_rank.SKILL in active and news_rank.matches(text):
         # 話題のない「今日の主要なニュースは？」「今日のニュースは何件？」（上位 spec §3.5.2、T-3300）
         return Route(news_rank.SKILL, {}, "rule")
@@ -870,9 +876,27 @@ def _news(inputs, ctx, text):
     return news_rank.digest(text), []
 
 
+FOCUS_SECONDS = 300      # 直前の対象を覚えておく長さ（上位 spec §3.7 A・B）
+
+
+def recent_focus(ctx) -> dict | None:
+    """5 分以内に決まった直前の対象。古ければ None。"""
+    focus = getattr(ctx, "focus", None)
+    if not focus or clock() - focus.get("at", 0) > FOCUS_SECONDS:
+        return None
+    return focus
+
+
+def set_focus(ctx, kind: str, day: str | None = None) -> None:
+    ctx.focus = {"kind": kind, "day": day, "at": clock()}
+
+
 def _reports(inputs, ctx, text):
-    """Insight Reporter のレポートの一覧・題目（1004 のファイルを読むだけ、T-3401）。"""
-    return ir_reports.digest(text), []
+    """Insight Reporter のレポートの一覧・題目・記事（1004 のファイルを読むだけ、T-3401・T-3601）。"""
+    message, chosen = ir_reports.answer(text, focus=recent_focus(ctx))
+    if chosen:
+        set_focus(ctx, chosen["kind"], chosen.get("day"))
+    return message, []
 
 
 # スキル名 → 1003 の関数（inputs, ctx, 発言）→ (表示する文章, 文脈に覚える知識)

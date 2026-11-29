@@ -438,3 +438,8 @@ Approved（Owner指示、詳細はOwner事前承認 AGENTS.md §2.1）。要件�
 ## 4-30. 物についての質問をスキルに回さない（T-3402）
 
 要件の正本は上位 spec §3.4.5 の 2026-11-21 追加（受け入れ基準は上位 testing §37）。Claude 承認（上位 AGENTS.md §2.2）。`orchestrator._short_tail` は、発言の例の直後が「って」「ってのは」「とは」「は何」「はなに」（`_ABOUT`）なら、例が頭にあってもルールに当てない（「管理画面って自動で更新されるの？」を管理画面の作り直しに回さない）。「管理ページ」は jarvis-skills の control-center の発言の例に足した。
+
+## 4-31. Insight Reporter のレポートを会話で取り出す（T-3601）
+
+要件の正本は上位 spec §3.7 B（受け入れ基準は上位 testing §39、ADR-0046）。Claude 承認（上位 AGENTS.md §2.2）。`ir_reports.matches` は今までの判定に加えて、レポートの種類の語（`REPORTS` の言い方）と読み取りの語（`_KIND_READ`: 日付・最新・題目・列記・件目・どうなって・読み込 など）があり、会話のつなぎ（`_TALK`）を除いた残りが 2 字以内（`RESIDUE_LOOSE`）なら当てる。「教えて」「見せて」「新しい」は話題の質問に多いので読み取りの語にしない。`_pick` は日付（「11月28日」「28日」、範囲）で、作った日 → 対象の期間が一致・含む回の順に選ぶ。`answer` は答えと決まった対象（`{"kind", "day"}`）を返し、`orchestrator._reports` がそれを `ctx.focus`（5 分、`FOCUS_SECONDS`）に覚える。直前の対象があるとき、番号の続き（`is_followup`: 「1件目は?」「3位の記事」）は report-digest に回し、その回の記事（`_show_item`: 題名・出典・公開日・要点 4 つまで・なぜ重要か・読む価値・URL）を答える。会話の道具 `insight_report`（`jarvis_mcp.py`、入力は依頼の文、初回は承認）は `ir_reports.digest` を返す。声は、記事なら題名と要点の 1 つ目、数値のレポートなら名前・日付とまとめの 2 行（`voice/speak.py`）。
+

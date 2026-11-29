@@ -21,6 +21,7 @@ DESCRIPTIONS = {
     "memory_recall": "過去の会話の記憶を読む（外部通信・保存なし）",
     "memory_note": "Owner の事実・決定・好みを会話の記憶に保存する",
     "jarvis_status": "Jarvis の接続と記憶の件数を読む（外部通信・保存なし）",
+    "insight_report": "Insight Reporter の週次のレポートを読む（外部通信・保存なし）",
     "web_search": "検索語を外部に送り Web 検索する（Claude の利用枠を使用）",
     "web_fetch": "指定した公開 URL を外部から取得する（Claude の利用枠を使用）",
 }
