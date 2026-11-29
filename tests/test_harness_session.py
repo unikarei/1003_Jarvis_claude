@@ -495,7 +495,8 @@ def test_mcp_lists_only_four_tools():
                     {"jsonrpc": "2.0", "id": 3, "method": "resources/list"}])
     assert len(replies) == 3 and replies[0]["result"]["protocolVersion"] == "2025-06-18"
     assert [t["name"] for t in replies[1]["result"]["tools"]] == list(jarvis_mcp.TOOL_NAMES)
-    assert set(jarvis_mcp.TOOL_NAMES) == {"knowledge_search", "memory_recall", "memory_note", "jarvis_status", "insight_report"}
+    assert set(jarvis_mcp.TOOL_NAMES) == {"knowledge_search", "memory_recall", "memory_note", "jarvis_status", "insight_report",
+                                         "news_top"}
     assert replies[2]["error"]["code"] == -32601
 
 

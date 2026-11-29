@@ -217,3 +217,80 @@ def test_daily_run_continues_when_scoring_fails(monkeypatch, capsys):
     run_daily.main()
     out = capsys.readouterr().out
     assert "ニュースの採点: スキップ（RuntimeError: 壊れた）" in out and "news" in written
+
+
+# ---------------------------------------------------------------- T-3604（ワークスペースの testing §42）
+
+def _scored(news, n, day="2026-11-21"):
+    ids = [news(f"記事{i}", day=day, summary=f"記事{i}の要約の 1 文目です。2 文目です。") for i in range(1, n + 1)]
+    news_rank._append([{"id": kid, "score": 100 - i, "reason": f"理由{i + 1}", "headline": f"見出し{i + 1}"}
+                       for i, kid in enumerate(ids)])
+    return ids
+
+
+def test_explicit_count_and_explanation_are_spoken(news):
+    _scored(news, 12)
+    text = news_rank.digest("今日の重要なニュースを10個くらい、20秒ぐらいずつで説明して", now=NOW)
+    lines = text.splitlines()
+    assert lines[0].endswith("点数の高い順に 10 件（1 件ずつ説明）です。")
+    assert "   説明: 記事1の要約の 1 文目です。" in lines
+    spoken = speech_summary(news_rank.SKILL, text)
+    assert spoken.count(" 位、") == 10                        # 件数を言われたらその件数を読む
+    assert spoken.startswith("11月21日のニュース 12 件のうち、1 位、見出し1。理由1。記事1の要約の 1 文目です。2 位、")
+    # 言わなければ今までどおり 3 件、説明なし
+    plain = speech_summary(news_rank.SKILL, news_rank.digest("今日の主要なニュースは？", now=NOW))
+    assert plain.count(" 位、") == 3 and "理由" not in plain
+
+
+def test_spoken_count_is_capped_at_ten(news):
+    _scored(news, 15)
+    spoken = speech_summary(news_rank.SKILL, news_rank.digest("今日のニュースのトップ15", now=NOW))
+    assert spoken.count(" 位、") == 10
+
+
+def test_request_with_length_matches_the_rule():
+    assert news_rank.matches("ここ1週間の重要なニュースを10個、20秒ずつ説明して")
+    assert news_rank.matches("ここ1週間くらいの重要なニュースを10個くらい。")
+    assert not news_rank.matches("NVIDIAのニュースを詳しく説明して")
+
+
+@pytest.mark.parametrize("text", ["まあ、各々20秒ぐらいずつです。", "10個くらい。", "20秒ぐらいずつで説明して。", "詳しく", "トップ3で"])
+def test_modifier(text):
+    assert news_rank.is_modifier(text)
+
+
+@pytest.mark.parametrize("text", ["NVIDIAの件を詳しく", "5個のりんご", "ありがとう", "うん。"])
+def test_not_modifier(text):
+    assert not news_rank.is_modifier(text)
+
+
+def test_followup_modifier_redoes_the_last_news_request(index, news, monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("LLM を呼ばない")
+    monkeypatch.setattr(llm, "complete", refuse)
+    monkeypatch.setattr(orc, "run_with_harnesses", refuse)
+    seen = []
+    real = news_rank.digest
+    monkeypatch.setattr(news_rank, "digest", lambda text, now=None: seen.append(text) or real(text, now=NOW))
+    _scored(news, 12)
+    ctx = orc.Context()
+    first = orc.handle("ここ1週間くらいの重要なニュースを10個くらい。", ctx)
+    assert first.skill == "news-digest" and ctx.focus["kind"] == "news"
+    out = orc.handle("20秒ぐらいずつで説明して。", ctx)
+    assert (out.skill, out.method) == ("news-digest", "context")
+    assert seen[-1] == "ここ1週間くらいの重要なニュースを10個くらい。 20秒ぐらいずつで説明して。"
+    assert "点数の高い順に 10 件（1 件ずつ説明）です。" in out.text.splitlines()[0]
+
+
+def test_news_top_tool_and_no_rephrase_guidance(news):
+    import jarvis_mcp
+    import prompts
+    import tool_consent
+    _scored(news, 3)
+    assert "news_top" in jarvis_mcp.TOOL_NAMES and "news_top" in tool_consent.VERSIONS
+    result = jarvis_mcp.call_tool("news_top", {"request": "11月21日の主要なニュース 2 件"}, "sess_x")
+    assert not result.get("isError") and "点数の高い順に 2 件です。" in result["content"][0]["text"]
+    facts = "\n".join(news_rank.briefing_lines(now=NOW))
+    assert "言ってもらえば" not in facts and "道具 news_top" in facts and "言い直しを頼まない" in facts
+    assert "言い直しを頼まず道具で取りに行く" in prompts.TOOLS_GUIDE
+    assert "読み取り（ニュース・レポート）は言い直しを頼まず道具で取りに行く" in briefing.build()

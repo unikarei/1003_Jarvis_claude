@@ -12,7 +12,7 @@ import config
 PATH = Path(os.environ.get("JARVIS_TOOL_CONSENT_PATH", str(config.BASE_DIR / "data" / "tool-consent.json")))
 # 安全性に関わる実装・権限の変更時は該当ツールの版を上げる。
 VERSIONS = {name: 1 for name in ("knowledge_search", "memory_recall", "memory_note", "jarvis_status",
-                                "insight_report", "web_search", "web_fetch")}
+                                "insight_report", "news_top", "web_search", "web_fetch")}
 _lock = threading.RLock()
 
 

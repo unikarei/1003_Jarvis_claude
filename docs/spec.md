@@ -450,3 +450,7 @@ Approved（Owner指示、詳細はOwner事前承認 AGENTS.md §2.1）。要件�
 ## 4-33. 日次処理の取り戻し（T-3603）
 
 要件の正本は上位 spec §3.7 C（受け入れ基準は上位 testing §41、ADR-0047）。Claude 承認（上位 AGENTS.md §2.2）。`daily_runs.py` が実行の記録（`data/daily/runs.jsonl`、`JARVIS_DAILY_DIR` で変更可。追記だけ）・取り戻しの判定（`should_catch_up`: 06:00 より前・今日の分が成功で終わっていれば実行しない）・ロック（`run.lock`、6 時間を超えたら捨てる）を持つ。`run_daily.main(argv)` は実行の前後に記録し、`--catch-up` は判定が「実行しない」ならログにも書かずに終わる。launchd の plist（`scripts/launchd/com.ohide.jarvis.daily-news.plist`）は RunAtLoad と毎時 0 分（`StartCalendarInterval` の Minute 0）で `--catch-up` を呼ぶ。会話の始めの概要の「ニュース」に、最後の成功の日時と、直近 7 日で記録にも記事にもない日（動かなかった日）を足す（`daily_runs.briefing_lines`）。
+
+## 4-34. 言い直しを頼まない・件数と長さを守る（T-3604）
+
+要件の正本は上位 spec §3.7 D（受け入れ基準は上位 testing §42、ADR-0046）。Claude 承認（上位 AGENTS.md §2.2）。会話の道具 `news_top`（`jarvis_mcp.py`、入力は依頼の文、初回は承認）は `news_rank.digest` を返す。`prompts.TOOLS_GUIDE` と会話の始めの概要（機能の見出し・`news_rank.briefing_lines`）は、言い方の案内を書き込み・操作だけにし、読み取りは道具で取りに行くと書く。`news_rank.parse_request` は説明の依頼（`_EXPLAIN`: 説明・詳しく・〇秒・ずつ）を読み、答えの見出しに「（1 件ずつ説明）」、記事ごとに要約の 1 文目（`説明:`）を足す。`matches` は説明の語を残りの字数に数えない。声（`voice/speak._news_summary`）は、並べた件数が既定の 5 件なら 3 件、それ以外はその件数（10 件まで）を読み、説明のときは理由と要約の 1 文目も読む（「トップ5」と言ったときは既定と区別せず 3 件）。直前（5 分）にニュースを答えていて、件数・長さだけの発言（`is_modifier`: 「各々20秒くらいずつ」「10個くらい」）は、`ctx.focus` に覚えた前の依頼の文に足して news-digest でやり直す。
