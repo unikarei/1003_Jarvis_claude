@@ -215,6 +215,11 @@ def run_scenario(item: dict, memory_enabled: bool, *, model="gemma4:12b", no_sum
                     orchestrator.add_turn(ctx, Speaker.OWNER, question["text"])
                     if ok and response:
                         orchestrator.add_turn(ctx, Speaker.AI, response)
+            # 記録は裏のスレッドで書く。一時フォルダへの切り替えを戻す前に書き終える（戻した後に書くと本番に入る。
+            # 2026-11-29 に評価の質問 8 件が本番の会話の記憶に入った、上位 spec §3.8 D）
+            if not store.flush():
+                for row in rows:
+                    row.update(passed=False, error=row.get("error") or "記録を書き終えられませんでした")
     return {"id": item["id"], "kind": item["kind"], "memory": memory_enabled, "harness": harness,
             "passed": all(row["passed"] for row in rows), "turns": rows, "llm_calls": counter[0],
             "setup_error": setup_error}

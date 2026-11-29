@@ -226,3 +226,28 @@ def test_limit_must_be_positive():
     with pytest.raises(SystemExit) as error:
         runner.main(["--limit", "0"])
     assert error.value.code == 2
+
+
+def test_question_turns_are_written_inside_the_temporary_folder(monkeypatch, tmp_path):
+    """記録の裏のスレッドが、一時フォルダの切り替えを戻した後に本番の場所へ書かない（T-3704、testing §48）。"""
+    outside = tmp_path / "outside-memory"
+    monkeypatch.setattr(config, "MEMORY_DIR", outside)                # 評価の外の「本番」の場所（テストでは一時）
+    monkeypatch.setenv("JARVIS_MEMORY", "1")
+    monkeypatch.setattr(config, "MEMORY_ENABLED", True)
+    fake_ollama(monkeypatch, ["その話は記憶にありません。"] * 4)
+    before = db._fetchone("SELECT count(*) c FROM memory_sessions")["c"] if db._fetchone(
+        "SELECT name FROM sqlite_master WHERE name='memory_sessions'") else 0
+    result = runner.run_scenario(sample("absent"), True, model="fake-model", no_summary=True)
+    store.flush()
+    assert result["turns"] and all(row["error"] is None for row in result["turns"])
+    assert not outside.exists() or not list(outside.rglob("*.jsonl"))
+    after = db._fetchone("SELECT count(*) c FROM memory_sessions")["c"] if db._fetchone(
+        "SELECT name FROM sqlite_master WHERE name='memory_sessions'") else 0
+    assert after == before
+
+
+def test_unflushed_records_fail_the_scenario(monkeypatch):
+    fake_ollama(monkeypatch, ["その話は記憶にありません。"] * 4)
+    monkeypatch.setattr(store, "flush", lambda timeout=5.0: False)
+    result = runner.run_scenario(sample("absent"), True, model="fake-model", no_summary=True)
+    assert not result["passed"] and all(row["error"] for row in result["turns"])
