@@ -67,6 +67,7 @@ class Context:
     llm_tools: list = field(default_factory=list)  # 直前の答えでハーネスが使った道具の名前（ADR-0038。引数・結果は残さない）
     briefing: str | None = None                   # 会話の始めの、使えるものの概要（上位 spec §3.4.12 K、T-3200。1 回だけ作る）
     tool_ask: Callable | None = None              # ツールの初回承認。自動承認・input の代用はしない（T-2501）
+    on_tool: Callable | None = None               # 会話のモデルが道具を要求したとき (道具名) → None（待ち時間の声、T-3804）
     focus: dict | None = None                     # 直前の対象 {"kind", "day", "at"（clock()）}（spec §3.7 A・B、T-3601。保存しない）
 
 

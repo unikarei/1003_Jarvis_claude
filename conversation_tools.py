@@ -171,6 +171,12 @@ def answer(handle, message, ctx, on_text):
         name = request["name"]
         if not isinstance(name, str) or name in declined or len(used) >= MAX_CALLS:
             raise llm.LLMError("ツールの要求が不正または上限に達しました")
+        notify = getattr(ctx, "on_tool", None)
+        if notify is not None:
+            try:
+                notify(name)                  # 待ち時間の声（上位 spec §3.9 C）。失敗しても道具は実行する
+            except Exception:  # noqa: BLE001
+                pass
         try:
             result, ran = execute(ctx, name, request["arguments"])
         except ToolFailed as error:
