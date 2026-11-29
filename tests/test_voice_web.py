@@ -721,3 +721,14 @@ def test_utterance_length_limit_is_120_seconds_and_configurable(monkeypatch):
         decode_wav(wav(31, 8000), 8000)
     assert e.value.status == 413
     assert record.MAX_SECONDS == 20                                    # 端末の声の会話は変えない
+
+
+def test_disconnect_records_the_end_of_the_conversation(monkeypatch):
+    """切断・サーバーの停止でも会話の終わりを記録する（次の会話の「直前の会話」にする、上位 spec §3.7 E、T-3605）。"""
+    from memory import store
+    calls = []
+    monkeypatch.setattr(store, "submit", lambda fn, *args: calls.append((fn.__name__, args)))
+    s, events, fake = make_session()
+    s.end()                                   # 切断（capture なし）
+    assert ("end_session", (s.ctx.session_id,)) in calls
+

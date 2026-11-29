@@ -1,6 +1,7 @@
 """SQLite の索引だけから、回答に添える小さな記憶パックを作る。"""
 
 import json
+import re
 import math
 import sqlite3
 from contextlib import closing
@@ -44,6 +45,34 @@ def _summary_item(row, body):
     channel = CHANNEL_LABELS.get(row["channel"], "会話")
     return {"kind": "summary", "session_id": row["session_id"], "date": row["last_at"][:10],
             "text": f'- [会話の要約 {_row_span(row)} {channel}]\n{body}'}
+
+
+# 「さっきの会話の続き」など、直前の会話を指す言い方（上位 spec §3.7 E）
+PREVIOUS_WORDS = re.compile(r"さっき|先ほど|さきほど|続き|つづき|前の会話|この前の会話|今の会話の前")
+RECENT_TURNS = 8          # 要約のない直前の会話から渡す、中身のある発言の数
+RECENT_TURN_CHARS = 120
+RECENT_BODY_CHARS = 700
+# 中身のない発言（聞き返し・相づち・待っての返事）。直前の会話の代わりに渡す発言から除く
+_EMPTY_TURN = re.compile(r"^(?:うまく聞き取れませんでした|はい|うん|ええ|そう|どういたしまして|承知しました|"
+                         r"お待ちしています|ちょっと待って|分かった|わかった|ok|オーケー|なるほど)[、。.!！ー\s]*"
+                         r"(?:もう一度お願いします|ありがとう|はい|承知しました)?[。.!！\s]*$", re.IGNORECASE)
+
+
+def recent_turns_text(turns) -> str:
+    """要約のない直前の会話の、中身のある最後の発言（新しい方から 8 発言・各 120 字・計 700 字以内、古い順に並べる）。"""
+    picked, total = [], 0
+    for t in turns:                                  # turns は新しい順
+        text = re.sub(r"（ここで Owner が割り込み）", "", t["text"] or "").strip()
+        if not text or _EMPTY_TURN.match(text):
+            continue
+        line = f'{"Owner" if t["speaker"] == "owner" else "JARVIS"}: {text[:RECENT_TURN_CHARS]}'
+        if total + len(line) + 1 > RECENT_BODY_CHARS:
+            break
+        picked.append(line)
+        total += len(line) + 1
+        if len(picked) == RECENT_TURNS:
+            break
+    return "\n".join(reversed(picked))
 
 
 NOTE_KIND_LABELS = {"fact": "事実", "decision": "決定", "preference": "好み"}
@@ -126,11 +155,13 @@ def _recall(question, ctx, uri):
                                      (ctx.session_id,)))
         now = datetime.now().astimezone()
         recent = None
+        asked_previous = bool(PREVIOUS_WORDS.search(question or ""))
         for row in sessions:
             # 終わった会話: 正常に終えたもの、または最後の発言から 30 分たったもの（Ctrl+C・切断・タブを閉じた会話も含む。
-            # 要約の対象と同じ基準、spec §3.3.14 B）。日付は終えた時刻、なければ最後の発言の時刻
+            # 要約の対象と同じ基準、spec §3.3.14 B）。日付は終えた時刻、なければ最後の発言の時刻。
+            # 「さっきの」「続き」と言われたら、終わっていない会話も直前の会話にする（上位 spec §3.7 E）
             last = datetime.fromisoformat(row["last_at"]).astimezone()
-            if not row["ended_at"] and now - last < timedelta(minutes=30):
+            if not row["ended_at"] and now - last < timedelta(minutes=30) and not asked_previous:
                 continue
             ended = datetime.fromisoformat(row["ended_at"]).astimezone() if row["ended_at"] else last
             if timedelta(0) <= now - ended <= timedelta(days=3):
@@ -139,9 +170,9 @@ def _recall(question, ctx, uri):
         if recent is not None:
             body = recent["summary"]
             if not body:
-                turns = list(conn.execute("SELECT speaker, text FROM memory_turns WHERE session_id=? ORDER BY seq DESC LIMIT 6",
+                turns = list(conn.execute("SELECT speaker, text FROM memory_turns WHERE session_id=? ORDER BY seq DESC LIMIT 60",
                                           (recent["session_id"],)))
-                body = "\n".join(f'{"Owner" if t["speaker"] == "owner" else "JARVIS"}: {t["text"][:200]}' for t in reversed(turns))
+                body = recent_turns_text(turns)
             if body:
                 candidates.append(_summary_item(recent, body))
         summaries = [r for r in sessions if r["summary_status"] == "done" and r["summary"]

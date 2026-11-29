@@ -438,6 +438,9 @@ class WebSession:
                 harness_session.close(self.ctx.session_id)
             except Exception:  # noqa: BLE001
                 pass
+            # 会話の終わりも記録する（次の会話の「直前の会話」にするため、上位 spec §3.7 E）。要約は作らない
+            from memory import store
+            store.safe_call(store.submit, store.end_session, self.ctx.session_id)
         if history:
             self._capture_in_background(history)
         try:
