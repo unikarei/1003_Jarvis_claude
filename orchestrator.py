@@ -631,7 +631,8 @@ def _chat(inputs, ctx, text):
     短い相づち・言いよどみだけの発言には、LLM を呼ばずに「はい。」と返す（T-1901）。"""
     question = inputs.get("question") or text
     if is_backchannel(question):
-        return "はい。", []
+        # 声の会話では答えない（相づちに「はい。」と返すと会話が途切れる、上位 spec §3.7 F-5）。文字の会話では「はい。」
+        return ("" if ctx.voice else "はい。"), []
     pack = _recall_pack(question, ctx)
     answer, notice = run_with_harnesses(
         lambda provider, stream: _chat_complete(ctx, provider, stream, question, text, pack), ctx, "chat")

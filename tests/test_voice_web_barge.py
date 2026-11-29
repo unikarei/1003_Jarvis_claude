@@ -382,6 +382,26 @@ def test_noise_after_interrupt_before_anything_heard_reanswers_the_cut_question(
     assert not [e for e in events.of("ignored") if e.get("turn") == 3]
 
 
+def test_interrupted_reanswer_does_not_record_the_question_twice():
+    """答え直しの答えがもう一度割り込まれても、Owner の発言は 1 回だけ（2026-11-29 の二重の記録、上位 spec §3.7 F-2）。"""
+    handle = Gen(["一文目です。"], gate_after=0)
+    s, events = _reanswer_session(["11月28日の最新レポートを読み込んでみて", ""], handle)
+    s.submit(wav(), 48000)
+    until(lambda: handle.calls == 1)
+    assert s.interrupt(1) == "ok"                          # 雑音で割り込まれた（まだ一言も聞こえていない）
+    handle.gate.set()
+    handle.done.wait(5)
+    handle.gate = threading.Event()                        # 答え直しの答えは止めておく
+    handle.done = threading.Event()
+    s.submit(wav(), 48000)                                 # 雑音 → 答え直し（発言 2）
+    until(lambda: handle.calls == 2)
+    assert s.interrupt(s._active.turn) == "ok"             # 答え直しの答えにも割り込む
+    handle.gate.set()
+    handle.done.wait(5)
+    owner = [t.text for t in s.ctx.history if t.speaker == Who.OWNER]
+    assert owner == ["11月28日の最新レポートを読み込んでみて"]
+
+
 def test_noise_does_not_reanswer_after_answer_was_heard_or_too_late():
     browser = Browser(play=1)
     handle = Gen(["一文目です。", "二文目です。"])
