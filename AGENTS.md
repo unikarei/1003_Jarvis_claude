@@ -292,3 +292,7 @@ T-3601 の要件は上位 spec §3.7 B と本リポジトリ spec 4-31。`ir_rep
 ## 対象があいまいなときの聞き返し
 
 T-3602 の要件は上位 spec §3.7 A と本リポジトリ spec 4-32。判定と候補は `clarify.py`、振り分けは `orchestrator.route`（直前の対象 `ctx.focus` があれば聞かない）、答えの解決は `orchestrator.handle` の振り分けの前。レポートの種類を足したら `clarify.LABELS` にも呼び名と足す語を足す。
+
+## 割り込みの確認とエコー
+
+T-3701 の要件は上位 spec §3.8 A（ADR-0048）と本リポジトリ spec 4-37。発話の確認は VAD → 書き起こし（`speech_to_text.try_transcribe`、待たない）→ 雑音・作り話・エコー（`voice/web/echo.py`）の順。Jarvis がよく読む英語の語を足したら `echo.READINGS` にカタカナの読みも足す。

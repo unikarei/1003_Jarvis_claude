@@ -31,7 +31,7 @@ import voice_chat
 from ckc.models import Speaker as Who, Turn
 from voice import tts
 from voice.duplex import DuplexSpeaker
-from voice.web import limits, turn_end
+from voice.web import echo, limits, turn_end
 from voice.web.player import BrowserPlayer
 from voice_chat import QUIT_WORDS, is_noise   # voice_chat の import では音声の機器を開かない（sounddevice は関数の中だけ）
 
@@ -379,6 +379,13 @@ class WebSession:
                     return
                 self._mic_held = None
             self._send_locked("mic_hold", turn, on=on)
+
+    def recent_spoken(self) -> list[str]:
+        """直近に読み上げに入れた文（エコーの判定、上位 spec §3.8 A）。"""
+        try:
+            return self.player.recent(echo.ECHO_SECONDS)
+        except Exception:  # noqa: BLE001
+            return []
 
     def can_check_speech(self, turn: int) -> bool:
         """Read-only validity check; a probe never cancels a turn or approval."""
@@ -791,6 +798,8 @@ class WebSession:
             carry, self._carry = self._carry, None
         if carry is not None and time.monotonic() - carry[1] <= CARRY_SECONDS:
             text = carry[0] if is_noise(text) else carry[0] + text   # 言いかけで待った文につなげる（T-3102）
+        if not is_noise(text) and echo.is_echo(text, self.recent_spoken()):
+            text = ""                         # Jarvis 自身の声の回り込み: 雑音と同じく答えない（上位 spec §3.8 A）
         if is_noise(text):
             recovered = self._take_recover()
             if recovered is None:
